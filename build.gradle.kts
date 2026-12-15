@@ -16,7 +16,7 @@ repositories {
 
 dependencies {
     // Folia API для Minecraft 26.3 (схема версий: 26.3.build.<номер>-stable)
-    compileOnly("dev.folia:folia-api:26.3.build.28-stable")
+    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
 }
 
 tasks.withType<JavaCompile> {
