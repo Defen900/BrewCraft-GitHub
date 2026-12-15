@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: current
+
+      - name: Build plugin
+        run: gradle build --no-daemon
+
+      - name: Pack resource pack
+        run: |
+          cd resourcepack
+          zip -r ../BrewCraft-ResourcePack.zip .
+          cd ..
+          echo "Resource pack sha1:"
+          sha1sum BrewCraft-ResourcePack.zip
+
+      - name: Upload plugin jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrewCraft-plugin
+          path: build/libs/BrewCraft-*.jar
+
+      - name: Upload resource pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrewCraft-ResourcePack
+          path: BrewCraft-ResourcePack.zip
+
+      - name: Publish release (only for tags like v1.0.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/libs/BrewCraft-*.jar
+            BrewCraft-ResourcePack.zip
