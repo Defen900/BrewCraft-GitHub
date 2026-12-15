@@ -1,0 +1,1532 @@
+package dev.brewcraft;
+
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.TileState;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Уникальный внешний вид бочки и аппарата: поверх ванильного блока ставится ItemDisplay
+ * с моделью из ресурспака. Без ресурспака игрок просто видит обычный бочонок/печь.
+ */
+public final class BlockVisuals implements Listener {
+    private final BrewCraft plugin;
+
+    public BlockVisuals(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    public void spawn(Block b, String type) {
+        Location loc = b.getLocation().add(0.5, 0.5, 0.5);
+        b.getWorld().spawn(loc, ItemDisplay.class, d -> {
+            d.setItemStack(plugin.items().custom(type, 1));
+            d.setBrightness(new Display.Brightness(15, 15));
+            d.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(),
+                    new Vector3f(1.002f, 1.002f, 1.002f), new AxisAngle4f()));
+            d.setPersistent(true);
+            d.getPersistentDataContainer().set(Keys.VISUAL, PersistentDataType.STRING, type);
+        });
+    }
+
+    public void remove(Block b) {
+        Location c = b.getLocation().add(0.5, 0.5, 0.5);
+        for (Entity en : b.getChunk().getEntities()) {
+            if (en instanceof ItemDisplay
+                    && en.getPersistentDataContainer().has(Keys.VISUAL, PersistentDataType.STRING)
+                    && en.getLocation().distanceSquared(c) < 0.04) {
+                en.remove();
+            }
+        }
+    }
+
+    /** Тип машины на блоке (barrel / still) или null. */
+    public static String machineType(Block b) {
+        switch (b.getType()) {
+            case BARREL, FURNACE -> {
+                BlockState st = b.getState(false);
+                if (st instanceof TileState ts) {
+                    return ts.getPersistentDataContainer().get(Keys.BLOCK, PersistentDataType.STRING);
+                }
+            }
+            default -> {}
+        }
+        return null;
+    }
+
+    /** Чистим "осиротевшие" модели (блок убрали командой, WorldEdit и т.п.). */
+    @EventHandler
+    public void onEntitiesLoad(EntitiesLoadEvent e) {
+        Chunk chunk = e.getChunk();
+        boolean has = false;
+        for (Entity en : e.getEntities()) {
+            if (en instanceof ItemDisplay && en.getPersistentDataContainer().has(Keys.VISUAL, PersistentDataType.STRING)) {
+                has = true;
+                break;
+            }
+        }
+        if (!has) return;
+        // проверку блоков делаем уже в потоке региона чанка
+        plugin.getServer().getRegionScheduler().run(plugin, chunk.getWorld(), chunk.getX(), chunk.getZ(), task -> {
+            List<Entity> dead = new ArrayList<>();
+            for (Entity en : chunk.getEntities()) {
+                if (!(en instanceof ItemDisplay)) continue;
+                String type = en.getPersistentDataContainer().get(Keys.VISUAL, PersistentDataType.STRING);
+                if (type == null) continue;
+                Block b = en.getLocation().getBlock();
+                if (!type.equals(machineType(b))) dead.add(en);
+            }
+            dead.forEach(Entity::remove);
+        });
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+public final class BrewCommand implements TabExecutor {
+    private final BrewCraft plugin;
+
+    public BrewCommand(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    private void msg(CommandSender s, String legacy) {
+        s.sendMessage(ItemFactory.text(legacy));
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] a) {
+        if (a.length == 0) {
+            msg(sender, "&6BrewCraft &7— &e/bc recipes &7(рецепты), &e/bc list &7(напитки)");
+            if (sender.hasPermission("brewcraft.admin")) {
+                msg(sender, "&7Админ: &e/bc give <игрок> <id> [кол-во] [★] &7, &e/bc reload&7, &e/bc sober <игрок>&7, &e/bc drunk <игрок> <число>&7, &e/bc wild [радиус]");
+            }
+            return true;
+        }
+        String sub = a[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "list" -> {
+                msg(sender, "&6Напитки:");
+                for (Drink d : plugin.drinks().all()) {
+                    msg(sender, " &e" + d.id() + " &7— " + d.name() + " &7(" + (int) d.abv() + "%)");
+                }
+                return true;
+            }
+            case "recipes" -> {
+                msg(sender, "&6Рецепты бочки &7(ингредиенты кладутся в бочку, запуск — Shift+ПКМ пустой рукой):");
+                for (Drink d : plugin.drinks().all()) {
+                    Drink.BarrelRecipe r = d.barrel();
+                    if (r == null) continue;
+                    String ing = r.ingredients().entrySet().stream()
+                            .map(en -> "&f" + plugin.items().labelOf(en.getKey()) + " &7×" + en.getValue())
+                            .collect(Collectors.joining("&7, "));
+                    msg(sender, " " + d.name() + "&7: " + ing + " &7→ ×" + r.yield() + ", " + r.minutes() + " мин");
+                }
+                msg(sender, "&6Перегонка &7(аппарат на горящем костре, ПКМ бутылкой в руке):");
+                for (Drink d : plugin.drinks().all()) {
+                    if (d.distill() == null) continue;
+                    Drink out = plugin.drinks().get(d.distill().result());
+                    if (out == null) continue;
+                    msg(sender, " " + d.name() + " &7→ " + out.name());
+                }
+                return true;
+            }
+            default -> {}
+        }
+
+        if (!sender.hasPermission("brewcraft.admin")) {
+            msg(sender, "&cНет прав.");
+            return true;
+        }
+
+        switch (sub) {
+            case "reload" -> {
+                plugin.reloadConfig();
+                plugin.drinks().load();
+                msg(sender, "&aПерезагружено.");
+            }
+            case "give" -> {
+                if (a.length < 3) {
+                    msg(sender, "&c/bc give <игрок> <id> [кол-во] [★]");
+                    return true;
+                }
+                Player t = Bukkit.getPlayerExact(a[1]);
+                if (t == null) {
+                    msg(sender, "&cИгрок не найден.");
+                    return true;
+                }
+                int amount = a.length > 3 ? parse(a[3], 1) : 1;
+                int stars = a.length > 4 ? parse(a[4], 1) : 1;
+                String id = a[2].toLowerCase(Locale.ROOT);
+                ItemStack template;
+                Drink d = plugin.drinks().get(id);
+                if (d != null) template = plugin.items().drink(d, Math.max(1, stars), 1);
+                else template = plugin.items().custom(id, 1);
+                if (template == null) {
+                    msg(sender, "&cНеизвестный id. Предметы: " + ids());
+                    return true;
+                }
+                final int amt = Math.max(1, amount);
+                // выдача — в потоке региона игрока (требование Folia)
+                t.getScheduler().run(plugin, task -> ItemFactory.give(t, template, amt), null);
+                msg(sender, "&aВыдано " + t.getName() + ": " + id + " ×" + amt);
+            }
+            case "wild" -> {
+                if (!(sender instanceof Player pl)) {
+                    msg(sender, "&cТолько для игрока.");
+                    return true;
+                }
+                int radius = Math.max(1, Math.min(8, a.length > 1 ? parse(a[1], 3) : 3));
+                var w = pl.getWorld();
+                int pcx = pl.getLocation().getBlockX() >> 4, pcz = pl.getLocation().getBlockZ() >> 4;
+                int n = 0;
+                for (int dx = -radius; dx <= radius; dx++) {
+                    for (int dz = -radius; dz <= radius; dz++) {
+                        int cx = pcx + dx, cz = pcz + dz;
+                        if (!w.isChunkLoaded(cx, cz)) continue;
+                        n++;
+                        plugin.getServer().getRegionScheduler().run(plugin, w, cx, cz,
+                                task -> plugin.wild().populate(w, cx, cz, 3.0));
+                    }
+                }
+                msg(sender, "&aДикие заросли добавлены в загруженных чанках: " + n);
+            }
+            case "sober" -> {
+                Player t = a.length > 1 ? Bukkit.getPlayerExact(a[1]) : (sender instanceof Player p ? p : null);
+                if (t == null) {
+                    msg(sender, "&c/bc sober <игрок>");
+                    return true;
+                }
+                t.getScheduler().run(plugin, task -> plugin.drunk().set(t, 0), null);
+                msg(sender, "&a" + t.getName() + " трезвеет.");
+            }
+            case "drunk" -> {
+                if (a.length < 3) {
+                    msg(sender, "&c/bc drunk <игрок> <число>");
+                    return true;
+                }
+                Player t = Bukkit.getPlayerExact(a[1]);
+                if (t == null) {
+                    msg(sender, "&cИгрок не найден.");
+                    return true;
+                }
+                double v = parse(a[2], 0);
+                t.getScheduler().run(plugin, task -> plugin.drunk().set(t, v), null);
+                msg(sender, "&aУровень опьянения " + t.getName() + " = " + (int) v);
+            }
+            default -> msg(sender, "&cНеизвестная подкоманда.");
+        }
+        return true;
+    }
+
+    private static int parse(String s, int def) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private String ids() {
+        List<String> all = new ArrayList<>();
+        plugin.items().customIds().forEach(all::add);
+        plugin.drinks().all().forEach(d -> all.add(d.id()));
+        return String.join(", ", all);
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] a) {
+        List<String> out = new ArrayList<>();
+        if (a.length == 1) {
+            out.addAll(List.of("list", "recipes"));
+            if (sender.hasPermission("brewcraft.admin")) out.addAll(List.of("give", "reload", "sober", "drunk", "wild"));
+        } else if (a.length == 2 && sender.hasPermission("brewcraft.admin")) {
+            Bukkit.getOnlinePlayers().forEach(p -> out.add(p.getName()));
+        } else if (a.length == 3 && a[0].equalsIgnoreCase("give")) {
+            plugin.items().customIds().forEach(out::add);
+            plugin.drinks().all().forEach(d -> out.add(d.id()));
+        }
+        String last = a[a.length - 1].toLowerCase(Locale.ROOT);
+        return out.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(last)).collect(Collectors.toList());
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+
+public final class BrewCraft extends JavaPlugin {
+    private DrinkRegistry drinks;
+    private ItemFactory items;
+    private CropStore crops;
+    private BlockVisuals visuals;
+    private DrunkManager drunk;
+    private WildPlants wild;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        if (!new File(getDataFolder(), "drinks.yml").exists()) saveResource("drinks.yml", false);
+
+        Keys.init(this);
+        crops = new CropStore();
+        drinks = new DrinkRegistry(this);
+        items = new ItemFactory(this);
+        visuals = new BlockVisuals(this);
+        drunk = new DrunkManager(this);
+        drinks.load();
+
+        var pm = getServer().getPluginManager();
+        pm.registerEvents(new CropListener(this), this);
+        pm.registerEvents(new MachineListener(this), this);
+        pm.registerEvents(new DrinkListener(this), this);
+        pm.registerEvents(visuals, this);
+        pm.registerEvents(drunk, this);
+        wild = new WildPlants(this);
+        pm.registerEvents(wild, this);
+
+        var cmd = new BrewCommand(this);
+        getCommand("brewcraft").setExecutor(cmd);
+        getCommand("brewcraft").setTabCompleter(cmd);
+
+        registerRecipes();
+        getLogger().info("BrewCraft включён (Folia-совместим).");
+    }
+
+    private void registerRecipes() {
+        // --- семена: стартовые рецепты из ванильных вещей ---
+        ShapelessRecipe grapeStart = new ShapelessRecipe(new NamespacedKey(this, "grape_seeds_start"),
+                items.custom("grape_seeds", 1));
+        grapeStart.addIngredient(Material.SWEET_BERRIES);
+        grapeStart.addIngredient(Material.WHEAT_SEEDS);
+        getServer().addRecipe(grapeStart);
+
+        ShapelessRecipe hopStart = new ShapelessRecipe(new NamespacedKey(this, "hop_seeds_start"),
+                items.custom("hop_seeds", 1));
+        hopStart.addIngredient(Material.BEETROOT_SEEDS);
+        hopStart.addIngredient(Material.VINE);
+        getServer().addRecipe(hopStart);
+
+        // --- из собранного урожая можно получить 2 семени ---
+        ShapelessRecipe grapeMore = new ShapelessRecipe(new NamespacedKey(this, "grape_seeds_from_grapes"),
+                items.custom("grape_seeds", 2));
+        grapeMore.addIngredient(new RecipeChoice.ExactChoice(items.custom("grapes", 1)));
+        getServer().addRecipe(grapeMore);
+
+        ShapelessRecipe hopMore = new ShapelessRecipe(new NamespacedKey(this, "hop_seeds_from_hops"),
+                items.custom("hop_seeds", 2));
+        hopMore.addIngredient(new RecipeChoice.ExactChoice(items.custom("hops", 1)));
+        getServer().addRecipe(hopMore);
+
+        // --- бродильная бочка: бочка + 4 железа ---
+        ShapedRecipe barrel = new ShapedRecipe(new NamespacedKey(this, "ferment_barrel"), items.custom("barrel", 1));
+        barrel.shape(" I ", "IBI", " I ");
+        barrel.setIngredient('I', Material.IRON_INGOT);
+        barrel.setIngredient('B', Material.BARREL);
+        getServer().addRecipe(barrel);
+
+        // --- самогонный аппарат: 7 меди + котёл + печь ---
+        ShapedRecipe still = new ShapedRecipe(new NamespacedKey(this, "still"), items.custom("still", 1));
+        still.shape("CCC", "CKC", "CFC");
+        still.setIngredient('C', Material.COPPER_INGOT);
+        still.setIngredient('K', Material.CAULDRON);
+        still.setIngredient('F', Material.FURNACE);
+        getServer().addRecipe(still);
+    }
+
+    public DrinkRegistry drinks() { return drinks; }
+    public ItemFactory items() { return items; }
+    public CropStore crops() { return crops; }
+    public BlockVisuals visuals() { return visuals; }
+    public DrunkManager drunk() { return drunk; }
+    public WildPlants wild() { return wild; }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** Посадка, сбор и ломание новых растений: виноград и хмель. */
+public final class CropListener implements Listener {
+
+    /** Описание культуры. Реальный блок — ванильный (растёт сам и от костной муки), метка — в чанке. */
+    private record Crop(String id, Material material, String seedId, String produceId,
+                        boolean perennial, int ripeAge, Set<Material> soils) {}
+
+    private final BrewCraft plugin;
+    private final CropStore store;
+    private final Map<String, Crop> byId = new HashMap<>();
+    private final Map<String, Crop> bySeed = new HashMap<>();
+
+    public CropListener(BrewCraft plugin) {
+        this.plugin = plugin;
+        this.store = plugin.crops();
+
+        Set<Material> vineSoil = EnumSet.of(Material.GRASS_BLOCK, Material.DIRT, Material.PODZOL,
+                Material.COARSE_DIRT, Material.ROOTED_DIRT, Material.FARMLAND, Material.MOSS_BLOCK);
+        // Виноград: куст-лоза, многолетний (после сбора возвращается в стадию 1 и растёт заново)
+        add(new Crop("grape", Material.SWEET_BERRY_BUSH, "grape_seeds", "grapes", true, 2, vineSoil));
+        // Хмель: однолетний, сажать на грядку
+        add(new Crop("hop", Material.BEETROOTS, "hop_seeds", "hops", false, 3, EnumSet.of(Material.FARMLAND)));
+    }
+
+    private void add(Crop c) {
+        byId.put(c.id(), c);
+        bySeed.put(c.seedId(), c);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInteract(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Block clicked = e.getClickedBlock();
+        if (clicked == null) return;
+        Player p = e.getPlayer();
+        ItemStack hand = e.getItem();
+
+        // ---- посадка ----
+        String seedId = plugin.items().customId(hand);
+        Crop seedCrop = seedId == null ? null : bySeed.get(seedId);
+        if (seedCrop != null) {
+            // наши семена никогда не должны посадить ванильную пшеницу/свёклу
+            e.setUseItemInHand(Event.Result.DENY);
+            if (e.useInteractedBlock() == Event.Result.DENY) return;
+            if (clicked.getType().isInteractable() && !p.isSneaking()) return;
+            if (e.getBlockFace() != BlockFace.UP) return;
+            if (!seedCrop.soils().contains(clicked.getType())) {
+                p.sendActionBar(ItemFactory.text("&cСюда это не посадить"));
+                return;
+            }
+            Block target = clicked.getRelative(BlockFace.UP);
+            if (!target.getType().isAir()) return;
+            target.setType(seedCrop.material(), false);
+            store.set(target, seedCrop.id());
+            target.getWorld().playSound(target.getLocation(), Sound.ITEM_CROP_PLANT, 1f, 1f);
+            if (p.getGameMode() != GameMode.CREATIVE) p.getInventory().getItemInMainHand().subtract();
+            return;
+        }
+
+        // ---- сбор спелого винограда ПКМ ----
+        String mark = store.get(clicked);
+        if (mark == null) return;
+        Crop c = byId.get(mark);
+        if (c == null || clicked.getType() != c.material() || !c.perennial()) return;
+        if (hand != null && hand.getType() == Material.BONE_MEAL) return;
+        if (e.useInteractedBlock() == Event.Result.DENY) return;
+
+        BlockData bd = clicked.getBlockData();
+        if (bd instanceof Ageable age && age.getAge() >= c.ripeAge()) {
+            e.setCancelled(true);
+            int amount = 1 + ThreadLocalRandom.current().nextInt(age.getAge() == age.getMaximumAge() ? 3 : 2);
+            drop(clicked, plugin.items().custom(c.produceId(), amount));
+            age.setAge(1);
+            clicked.setBlockData(age, false);
+            clicked.getWorld().playSound(clicked.getLocation(), Sound.BLOCK_SWEET_BERRY_BUSH_PICK_BERRIES, 1f, 1f);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
+        Block b = e.getBlock();
+        String mark = store.get(b);
+        if (mark == null) return;
+        store.remove(b);
+        Crop c = byId.get(mark);
+        if (c == null || b.getType() != c.material()) return;
+
+        e.setDropItems(false); // убираем ванильные ягоды/свёклу
+        if (e.getPlayer().getGameMode() == GameMode.CREATIVE) return;
+
+        boolean ripe = b.getBlockData() instanceof Ageable a && a.getAge() >= c.ripeAge();
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        drop(b, plugin.items().custom(c.seedId(), 1 + (ripe && r.nextBoolean() ? 1 : 0)));
+        if (ripe) drop(b, plugin.items().custom(c.produceId(), 1 + r.nextInt(3)));
+    }
+
+    private void drop(Block b, ItemStack stack) {
+        if (stack == null) return;
+        Location loc = b.getLocation().add(0.5, 0.5, 0.5);
+        b.getWorld().dropItemNaturally(loc, stack);
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.block.Block;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Метки "это наше растение" хранятся в PersistentDataContainer чанка,
+ * формат: "x,y,z=cropId;x,y,z=cropId".
+ * Вызывать нужно из потока региона, которому принадлежит блок (в событиях это так).
+ */
+public final class CropStore {
+
+    private static String pos(Block b) {
+        return b.getX() + "," + b.getY() + "," + b.getZ();
+    }
+
+    public String get(Block b) {
+        PersistentDataContainer pdc = b.getChunk().getPersistentDataContainer();
+        String raw = pdc.get(Keys.CROPS, PersistentDataType.STRING);
+        if (raw == null || raw.isEmpty()) return null;
+        String prefix = pos(b) + "=";
+        for (String e : raw.split(";")) {
+            if (e.startsWith(prefix)) return e.substring(prefix.length());
+        }
+        return null;
+    }
+
+    public void set(Block b, String cropId) {
+        List<String> entries = read(b);
+        String prefix = pos(b) + "=";
+        entries.removeIf(e -> e.startsWith(prefix));
+        entries.add(prefix + cropId);
+        write(b, entries);
+    }
+
+    public void remove(Block b) {
+        List<String> entries = read(b);
+        String prefix = pos(b) + "=";
+        if (entries.removeIf(e -> e.startsWith(prefix))) write(b, entries);
+    }
+
+    private List<String> read(Block b) {
+        String raw = b.getChunk().getPersistentDataContainer().get(Keys.CROPS, PersistentDataType.STRING);
+        List<String> list = new ArrayList<>();
+        if (raw != null && !raw.isEmpty()) {
+            for (String e : raw.split(";")) if (!e.isEmpty()) list.add(e);
+        }
+        return list;
+    }
+
+    private void write(Block b, List<String> entries) {
+        PersistentDataContainer pdc = b.getChunk().getPersistentDataContainer();
+        if (entries.isEmpty()) pdc.remove(Keys.CROPS);
+        else pdc.set(Keys.CROPS, PersistentDataType.STRING, String.join(";", entries));
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.potion.PotionEffectType;
+
+import java.util.List;
+import java.util.Map;
+
+/** Описание напитка из drinks.yml. */
+public record Drink(
+        String id,
+        String name,
+        String model,
+        double abv,
+        boolean drinkable,
+        List<String> lore,
+        List<EffectDef> effects,
+        BarrelRecipe barrel,
+        Distill distill) {
+
+    public record EffectDef(PotionEffectType type, int ticks, int amplifier) {}
+
+    /** Рецепт для бродильной бочки (брожение или выдержка). */
+    public record BarrelRecipe(Map<String, Integer> ingredients, int minutes, int yield,
+                               int agingStepMinutes, int maxStars) {}
+
+    /** Перегонка в аппарате. */
+    public record Distill(String result, int secondsPerBottle, double ratio) {}
+}
+
+package dev.brewcraft;
+
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+
+/** Питьё бутылок. Базовый предмет — медовая бутылка, поэтому игра сама показывает анимацию питья. */
+public final class DrinkListener implements Listener {
+    private final BrewCraft plugin;
+
+    public DrinkListener(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onConsume(PlayerItemConsumeEvent e) {
+        String id = plugin.items().drinkId(e.getItem());
+        if (id == null) return;
+        // отменяем ванильный эффект медовой бутылки — всё делаем сами
+        e.setCancelled(true);
+
+        Drink d = plugin.drinks().get(id);
+        Player p = e.getPlayer();
+        if (d == null) return;
+        if (!d.drinkable()) {
+            p.sendActionBar(ItemFactory.text("&cЭто нельзя пить"));
+            return;
+        }
+
+        int stars = plugin.items().stars(e.getItem());
+        if (p.getGameMode() != GameMode.CREATIVE) {
+            EquipmentSlot hand = e.getHand();
+            ItemStack cur = p.getInventory().getItem(hand);
+            if (cur != null && !cur.getType().isAir()) {
+                ItemStack c = cur.clone();
+                c.setAmount(c.getAmount() - 1);
+                p.getInventory().setItem(hand, c.getAmount() > 0 ? c : null);
+            }
+            ItemFactory.give(p, new ItemStack(Material.GLASS_BOTTLE), 1);
+        }
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_GENERIC_DRINK, 1f, 1f);
+        plugin.drunk().drink(p, d, stars);
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.potion.PotionEffectType;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class DrinkRegistry {
+    private final BrewCraft plugin;
+    private volatile Map<String, Drink> drinks = new LinkedHashMap<>();
+
+    public DrinkRegistry(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    public void load() {
+        Map<String, Drink> loaded = new LinkedHashMap<>();
+        File file = new File(plugin.getDataFolder(), "drinks.yml");
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
+        ConfigurationSection root = cfg.getConfigurationSection("drinks");
+        if (root != null) {
+            for (String id : root.getKeys(false)) {
+                ConfigurationSection s = root.getConfigurationSection(id);
+                if (s == null) continue;
+                try {
+                    loaded.put(id, parse(id, s));
+                } catch (Exception ex) {
+                    plugin.getLogger().warning("Ошибка в напитке '" + id + "': " + ex.getMessage());
+                }
+            }
+        }
+        this.drinks = loaded;
+        plugin.getLogger().info("Загружено напитков: " + loaded.size());
+    }
+
+    private Drink parse(String id, ConfigurationSection s) {
+        List<Drink.EffectDef> effects = new ArrayList<>();
+        for (String raw : s.getStringList("effects")) {
+            String[] p = raw.split(":");
+            PotionEffectType type = Registry.EFFECT.get(NamespacedKey.minecraft(p[0].trim().toLowerCase(Locale.ROOT)));
+            if (type == null) {
+                plugin.getLogger().warning("Неизвестный эффект '" + p[0] + "' у напитка " + id);
+                continue;
+            }
+            int ticks = p.length > 1 ? Integer.parseInt(p[1].trim()) : 100;
+            int amp = p.length > 2 ? Integer.parseInt(p[2].trim()) : 0;
+            effects.add(new Drink.EffectDef(type, ticks, amp));
+        }
+
+        Drink.BarrelRecipe barrel = null;
+        ConfigurationSection b = s.getConfigurationSection("barrel");
+        if (b != null) {
+            Map<String, Integer> ing = new LinkedHashMap<>();
+            ConfigurationSection is = b.getConfigurationSection("ingredients");
+            if (is != null) {
+                for (String k : is.getKeys(false)) ing.put(k.toLowerCase(Locale.ROOT), is.getInt(k));
+            }
+            barrel = new Drink.BarrelRecipe(ing, b.getInt("minutes", 10), b.getInt("yield", 4),
+                    b.getInt("aging-step-minutes", 0), Math.max(1, b.getInt("max-stars", 1)));
+        }
+
+        Drink.Distill distill = null;
+        ConfigurationSection d = s.getConfigurationSection("distill");
+        if (d != null) {
+            distill = new Drink.Distill(d.getString("result", id), d.getInt("seconds-per-bottle", 8),
+                    d.getDouble("ratio", 0.5));
+        }
+
+        return new Drink(id, s.getString("name", id), s.getString("model", id), s.getDouble("abv", 5),
+                s.getBoolean("drinkable", true), s.getStringList("lore"), effects, barrel, distill);
+    }
+
+    public Drink get(String id) {
+        return id == null ? null : drinks.get(id);
+    }
+
+    public Collection<Drink> all() {
+        return drinks.values();
+    }
+}
+
+package dev.brewcraft;
+
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+
+import java.net.URI;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Опьянение. Уровень хранится в PDC игрока, затухание и эффекты — на планировщике сущности игрока
+ * (EntityScheduler), поэтому всё корректно работает на Folia.
+ */
+public final class DrunkManager implements Listener {
+    private final BrewCraft plugin;
+    private final Map<UUID, Double> levels = new ConcurrentHashMap<>();
+
+    public DrunkManager(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    public double level(Player p) {
+        return levels.getOrDefault(p.getUniqueId(), 0.0);
+    }
+
+    public void set(Player p, double value) {
+        double v = Math.max(0, Math.min(150, value));
+        levels.put(p.getUniqueId(), v);
+        p.getPersistentDataContainer().set(Keys.DRUNK, PersistentDataType.DOUBLE, v);
+    }
+
+    /** Выпить напиток: добавляет опьянение и накладывает эффекты напитка. */
+    public void drink(Player p, Drink d, int stars) {
+        double add = d.abv() * plugin.getConfig().getDouble("drunk.strength", 0.8);
+        set(p, level(p) + add);
+        double q = 1.0 + 0.25 * (stars - 1);
+        for (Drink.EffectDef ef : d.effects()) {
+            p.addPotionEffect(new PotionEffect(ef.type(), (int) (ef.ticks() * q), ef.amplifier(), false, true, true));
+        }
+        apply(p, level(p));
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        levels.put(p.getUniqueId(), p.getPersistentDataContainer().getOrDefault(Keys.DRUNK, PersistentDataType.DOUBLE, 0.0));
+        // раз в 5 секунд: падение опьянения + эффекты. Задача привязана к игроку и сама отменится при выходе.
+        p.getScheduler().runAtFixedRate(plugin, task -> tick(p), null, 100L, 100L);
+        sendPack(p);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        Player p = e.getPlayer();
+        Double v = levels.remove(p.getUniqueId());
+        if (v != null) p.getPersistentDataContainer().set(Keys.DRUNK, PersistentDataType.DOUBLE, v);
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent e) {
+        set(e.getPlayer(), 0);
+    }
+
+    private void tick(Player p) {
+        double lv = level(p);
+        if (lv <= 0) return;
+        lv = Math.max(0, lv - plugin.getConfig().getDouble("drunk.decay-per-5s", 1.0));
+        set(p, lv);
+        apply(p, lv);
+    }
+
+    private void effect(Player p, String key, int ticks, int amp) {
+        PotionEffectType t = Registry.EFFECT.get(NamespacedKey.minecraft(key));
+        if (t != null) p.addPotionEffect(new PotionEffect(t, ticks, amp, true, false, false));
+    }
+
+    private void apply(Player p, double lv) {
+        var cfg = plugin.getConfig();
+        double nausea = cfg.getDouble("drunk.nausea-at", 25);
+        double slow = cfg.getDouble("drunk.slow-at", 45);
+        double blind = cfg.getDouble("drunk.blind-at", 65);
+        double pass = cfg.getDouble("drunk.pass-out-at", 90);
+
+        if (lv >= pass) {
+            effect(p, "blindness", 200, 0);
+            effect(p, "slowness", 200, 3);
+            effect(p, "nausea", 300, 0);
+            effect(p, "weakness", 200, 1);
+            set(p, pass - 25); // чуть "протрезвел", чтобы не лежать вечно
+            p.sendActionBar(ItemFactory.text("&4Вас вырубило..."));
+            return;
+        }
+        if (lv >= blind) {
+            effect(p, "darkness", 160, 0);
+            effect(p, "slowness", 160, 1);
+            effect(p, "nausea", 200, 0);
+            p.sendActionBar(ItemFactory.text("&cВ глазах темнеет"));
+        } else if (lv >= slow) {
+            effect(p, "slowness", 160, 0);
+            effect(p, "nausea", 200, 0);
+            p.sendActionBar(ItemFactory.text("&6Ноги заплетаются"));
+        } else if (lv >= nausea) {
+            effect(p, "nausea", 160, 0);
+            p.sendActionBar(ItemFactory.text("&eВы пьяны"));
+        } else if (lv >= 8) {
+            p.sendActionBar(ItemFactory.text("&aВы навеселе"));
+        }
+    }
+
+    private void sendPack(Player p) {
+        var cfg = plugin.getConfig();
+        if (!cfg.getBoolean("resource-pack.enabled", false)) return;
+        String url = cfg.getString("resource-pack.url", "");
+        String sha1 = cfg.getString("resource-pack.sha1", "");
+        if (url == null || url.isBlank() || sha1 == null || sha1.isBlank()) return;
+        try {
+            ResourcePackInfo info = ResourcePackInfo.resourcePackInfo(
+                    UUID.nameUUIDFromBytes("brewcraft-pack".getBytes()), URI.create(url), sha1);
+            p.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
+                    .packs(info)
+                    .required(cfg.getBoolean("resource-pack.required", false))
+                    .replace(true)
+                    .build());
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Не удалось отправить ресурспак: " + ex.getMessage());
+        }
+    }
+}
+
+package dev.brewcraft;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Создание и распознавание кастомных предметов. */
+public final class ItemFactory {
+    private record Def(Material material, String name, String model, List<String> lore) {}
+
+    private final BrewCraft plugin;
+    private final Map<String, Def> defs = new LinkedHashMap<>();
+
+    public ItemFactory(BrewCraft plugin) {
+        this.plugin = plugin;
+        defs.put("grape_seeds", new Def(Material.WHEAT_SEEDS, "&5Саженец винограда", "grape_seeds",
+                List.of("&7Сажайте на траву, землю или грядку.", "&7Куст можно собирать ПКМ — он снова зарастёт.")));
+        defs.put("hop_seeds", new Def(Material.BEETROOT_SEEDS, "&aСемена хмеля", "hop_seeds",
+                List.of("&7Сажайте только на грядку (вспаханная земля).")));
+        defs.put("grapes", new Def(Material.MELON_SLICE, "&5Виноград", "grapes",
+                List.of("&7Сырьё для вина.")));
+        defs.put("hops", new Def(Material.SLIME_BALL, "&aХмель", "hops",
+                List.of("&7Сырьё для пива.")));
+        defs.put("barrel", new Def(Material.BARREL, "&6Бродильная бочка", "ferment_barrel",
+                List.of("&7Положите ингредиенты, затем", "&7Shift + ПКМ пустой рукой — запуск брожения.",
+                        "&7Потом ПКМ — забрать напиток (чем дольше", "&7ждёте после готовности, тем больше ★).")));
+        defs.put("still", new Def(Material.FURNACE, "&6Самогонный аппарат", "still",
+                List.of("&7Ставьте на горящий костёр.", "&7ПКМ бутылкой браги или напитка — перегонка.",
+                        "&7ПКМ ещё раз — забрать дистиллят.")));
+    }
+
+    public Iterable<String> customIds() {
+        return defs.keySet();
+    }
+
+    public boolean isCustomId(String id) {
+        return defs.containsKey(id);
+    }
+
+    public static Component text(String legacy) {
+        return LegacyComponentSerializer.legacyAmpersand().deserialize(legacy)
+                .decoration(TextDecoration.ITALIC, false);
+    }
+
+    private NamespacedKey model(String m) {
+        return new NamespacedKey(plugin, m);
+    }
+
+    /** Кастомный предмет (семена, продукты, бочка, аппарат). */
+    public ItemStack custom(String id, int amount) {
+        Def d = defs.get(id);
+        if (d == null) return null;
+        ItemStack it = new ItemStack(d.material(), amount);
+        ItemMeta meta = it.getItemMeta();
+        meta.displayName(text(d.name()));
+        List<Component> lore = new ArrayList<>();
+        for (String l : d.lore()) lore.add(text(l));
+        meta.lore(lore);
+        meta.setItemModel(model(d.model()));
+        meta.getPersistentDataContainer().set(Keys.ITEM, PersistentDataType.STRING, id);
+        it.setItemMeta(meta);
+        return it;
+    }
+
+    public static String starsText(int stars, int max) {
+        if (max <= 1) return "";
+        return "&6" + "★".repeat(stars) + "&8" + "☆".repeat(Math.max(0, max - stars));
+    }
+
+    /** Бутылка напитка. Базовый предмет — медовая бутылка (анимация питья), внешний вид задаёт модель. */
+    public ItemStack drink(Drink d, int stars, int amount) {
+        ItemStack it = new ItemStack(Material.HONEY_BOTTLE, amount);
+        ItemMeta meta = it.getItemMeta();
+        int maxStars = d.barrel() != null ? d.barrel().maxStars() : 1;
+        meta.displayName(text(d.name()));
+        List<Component> lore = new ArrayList<>();
+        lore.add(text("&7Крепость: &e" + (int) d.abv() + "%"));
+        String st = starsText(stars, maxStars);
+        if (!st.isEmpty()) lore.add(text("&7Выдержка: " + st));
+        for (String l : d.lore()) lore.add(text(l));
+        if (!d.drinkable()) lore.add(text("&cНепригодно для питья"));
+        meta.lore(lore);
+        meta.setItemModel(model(d.model()));
+        meta.getPersistentDataContainer().set(Keys.DRINK, PersistentDataType.STRING, d.id());
+        meta.getPersistentDataContainer().set(Keys.STARS, PersistentDataType.INTEGER, stars);
+        it.setItemMeta(meta);
+        return it;
+    }
+
+    public String customId(ItemStack s) {
+        if (s == null || !s.hasItemMeta()) return null;
+        return s.getItemMeta().getPersistentDataContainer().get(Keys.ITEM, PersistentDataType.STRING);
+    }
+
+    public String drinkId(ItemStack s) {
+        if (s == null || !s.hasItemMeta()) return null;
+        return s.getItemMeta().getPersistentDataContainer().get(Keys.DRINK, PersistentDataType.STRING);
+    }
+
+    public int stars(ItemStack s) {
+        if (s == null || !s.hasItemMeta()) return 1;
+        return s.getItemMeta().getPersistentDataContainer().getOrDefault(Keys.STARS, PersistentDataType.INTEGER, 1);
+    }
+
+    /** Ключ ингредиента для сравнения с рецептом. */
+    public String keyOf(ItemStack s) {
+        String d = drinkId(s);
+        if (d != null) return "d-" + d;
+        String c = customId(s);
+        if (c != null) return c;
+        return s.getType().name().toLowerCase(Locale.ROOT);
+    }
+
+    /** Красивое имя ключа ингредиента. */
+    public String labelOf(String key) {
+        if (key.startsWith("d-")) {
+            Drink d = plugin.drinks().get(key.substring(2));
+            return d != null ? d.name() : key;
+        }
+        Def def = defs.get(key);
+        if (def != null) return def.name();
+        return key.replace('_', ' ');
+    }
+
+    /** Выдать игроку предметы (разбивая на стаки), лишнее выбросить рядом. */
+    public static void give(Player p, ItemStack template, int total) {
+        while (total > 0) {
+            int n = Math.min(total, template.getMaxStackSize());
+            ItemStack s = template.clone();
+            s.setAmount(n);
+            for (ItemStack left : p.getInventory().addItem(s).values()) {
+                p.getWorld().dropItemNaturally(p.getLocation(), left);
+            }
+            total -= n;
+        }
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.NamespacedKey;
+import org.bukkit.plugin.Plugin;
+
+/** Все NamespacedKey плагина в одном месте. */
+public final class Keys {
+    private Keys() {}
+
+    public static NamespacedKey ITEM;      // id кастомного предмета (grapes, barrel, ...)
+    public static NamespacedKey DRINK;     // id напитка на бутылке
+    public static NamespacedKey STARS;     // качество бутылки 1..5
+    public static NamespacedKey BLOCK;     // тип машины на блоке: barrel / still
+    public static NamespacedKey CROPS;     // метки растений в чанке
+    public static NamespacedKey DRUNK;     // уровень опьянения игрока
+    public static NamespacedKey VISUAL;    // метка ItemDisplay-модели машины
+
+    // состояние бочки
+    public static NamespacedKey B_STATE, B_START, B_DUR, B_RESULT, B_COUNT;
+    // состояние аппарата
+    public static NamespacedKey S_STATE, S_START, S_END, S_RESULT, S_COUNT;
+
+    public static void init(Plugin p) {
+        ITEM = new NamespacedKey(p, "item");
+        DRINK = new NamespacedKey(p, "drink");
+        STARS = new NamespacedKey(p, "stars");
+        BLOCK = new NamespacedKey(p, "block");
+        CROPS = new NamespacedKey(p, "crops");
+        DRUNK = new NamespacedKey(p, "drunk");
+        VISUAL = new NamespacedKey(p, "visual");
+        B_STATE = new NamespacedKey(p, "b_state");
+        B_START = new NamespacedKey(p, "b_start");
+        B_DUR = new NamespacedKey(p, "b_dur");
+        B_RESULT = new NamespacedKey(p, "b_result");
+        B_COUNT = new NamespacedKey(p, "b_count");
+        S_STATE = new NamespacedKey(p, "s_state");
+        S_START = new NamespacedKey(p, "s_start");
+        S_END = new NamespacedKey(p, "s_end");
+        S_RESULT = new NamespacedKey(p, "s_result");
+        S_COUNT = new NamespacedKey(p, "s_count");
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.block.Barrel;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Furnace;
+import org.bukkit.block.TileState;
+import org.bukkit.block.data.Lightable;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Бродильная бочка (BARREL) и самогонный аппарат (FURNACE).
+ * Состояние хранится в PDC самого блока и считается по времени (System.currentTimeMillis),
+ * поэтому никаких таймеров не нужно — работает при любых выгрузках чанков и полностью безопасно для Folia.
+ */
+public final class MachineListener implements Listener {
+    private static final PersistentDataType<String, String> STR = PersistentDataType.STRING;
+    private static final PersistentDataType<Long, Long> LONG = PersistentDataType.LONG;
+    private static final PersistentDataType<Integer, Integer> INT = PersistentDataType.INTEGER;
+
+    private final BrewCraft plugin;
+
+    public MachineListener(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    private double timeScale() {
+        return Math.max(0.01, plugin.getConfig().getDouble("time-scale", 1.0));
+    }
+
+    // ------------------------------------------------------------------ установка / слом
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent e) {
+        String id = plugin.items().customId(e.getItemInHand());
+        if (!"barrel".equals(id) && !"still".equals(id)) return;
+        Block b = e.getBlockPlaced();
+        BlockState st = b.getState();
+        if (st instanceof TileState ts) {
+            ts.getPersistentDataContainer().set(Keys.BLOCK, STR, id);
+            ts.update(true);
+        }
+        plugin.visuals().spawn(b, id);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
+        Block b = e.getBlock();
+        String type = BlockVisuals.machineType(b);
+        if (type == null) return;
+        e.setDropItems(false);
+        plugin.visuals().remove(b);
+        if (e.getPlayer().getGameMode() == GameMode.CREATIVE) return;
+
+        Location loc = b.getLocation().add(0.5, 0.5, 0.5);
+        b.getWorld().dropItemNaturally(loc, plugin.items().custom(type, 1));
+
+        // если внутри уже готовый напиток — не теряем его
+        BlockState st = b.getState();
+        if (!(st instanceof TileState ts)) return;
+        PersistentDataContainer pdc = ts.getPersistentDataContainer();
+        long now = System.currentTimeMillis();
+        if (type.equals("barrel") && pdc.has(Keys.B_STATE, STR)) {
+            long end = pdc.getOrDefault(Keys.B_START, LONG, 0L) + pdc.getOrDefault(Keys.B_DUR, LONG, 0L);
+            Drink d = plugin.drinks().get(pdc.get(Keys.B_RESULT, STR));
+            if (d != null && now >= end) {
+                dropBottles(b, plugin.items().drink(d, starsFor(d, now - end), 1),
+                        pdc.getOrDefault(Keys.B_COUNT, INT, 0));
+            }
+        } else if (type.equals("still") && pdc.has(Keys.S_STATE, STR)) {
+            Drink d = plugin.drinks().get(pdc.get(Keys.S_RESULT, STR));
+            if (d != null && now >= pdc.getOrDefault(Keys.S_END, LONG, 0L)) {
+                dropBottles(b, plugin.items().drink(d, 1, 1), pdc.getOrDefault(Keys.S_COUNT, INT, 0));
+            }
+        }
+    }
+
+    private void dropBottles(Block b, ItemStack template, int total) {
+        Location loc = b.getLocation().add(0.5, 0.5, 0.5);
+        while (total > 0) {
+            int n = Math.min(total, template.getMaxStackSize());
+            ItemStack s = template.clone();
+            s.setAmount(n);
+            b.getWorld().dropItemNaturally(loc, s);
+            total -= n;
+        }
+    }
+
+    /** Взрывы не ломают наши машины. */
+    @EventHandler(ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent e) {
+        e.blockList().removeIf(b -> BlockVisuals.machineType(b) != null);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent e) {
+        e.blockList().removeIf(b -> BlockVisuals.machineType(b) != null);
+    }
+
+    // ------------------------------------------------------------------ взаимодействие
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInteract(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND || e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Block b = e.getClickedBlock();
+        if (b == null) return;
+        String type = BlockVisuals.machineType(b);
+        if (type == null) return;
+        if (e.useInteractedBlock() == Event.Result.DENY) return;
+
+        Player p = e.getPlayer();
+        ItemStack inHand = p.getInventory().getItemInMainHand();
+        // Shift + блок в руке = обычная постановка блока рядом
+        if (p.isSneaking() && !inHand.getType().isAir() && inHand.getType().isBlock()) return;
+
+        if (type.equals("barrel")) barrel(e, b, p, inHand);
+        else still(e, b, p, inHand);
+    }
+
+    // ------------------------------------------------------------------ БОЧКА
+
+    private int starsFor(Drink d, long extraMs) {
+        Drink.BarrelRecipe r = d.barrel();
+        if (r == null || r.maxStars() <= 1 || r.agingStepMinutes() <= 0) return 1;
+        long step = (long) (r.agingStepMinutes() * 60_000L / timeScale());
+        return (int) Math.min(r.maxStars(), 1 + Math.max(0, extraMs) / Math.max(1, step));
+    }
+
+    private void barrel(PlayerInteractEvent e, Block b, Player p, ItemStack inHand) {
+        Barrel st = (Barrel) b.getState();
+        PersistentDataContainer pdc = st.getPersistentDataContainer();
+        long now = System.currentTimeMillis();
+
+        // --- идёт брожение / готово ---
+        if (pdc.has(Keys.B_STATE, STR)) {
+            e.setCancelled(true);
+            long start = pdc.getOrDefault(Keys.B_START, LONG, now);
+            long dur = pdc.getOrDefault(Keys.B_DUR, LONG, 0L);
+            long end = start + dur;
+            Drink d = plugin.drinks().get(pdc.get(Keys.B_RESULT, STR));
+            int count = pdc.getOrDefault(Keys.B_COUNT, INT, 0);
+            if (d == null) { // напиток удалили из конфига
+                clearBarrel(pdc);
+                st.update(true);
+                return;
+            }
+            if (now < end) {
+                int pct = (int) Math.min(100, (now - start) * 100 / Math.max(1, dur));
+                p.sendActionBar(ItemFactory.text("&6Брожение: &e" + pct + "% &7— осталось &e" + fmt(end - now)
+                        + " &7(" + d.name() + "&7 ×" + count + ")"));
+                return;
+            }
+            int stars = starsFor(d, now - end);
+            ItemFactory.give(p, plugin.items().drink(d, stars, 1), count);
+            clearBarrel(pdc);
+            st.update(true);
+            p.sendActionBar(ItemFactory.text("&aВы достали: " + d.name() + " &7×" + count + " "
+                    + ItemFactory.starsText(stars, d.barrel() != null ? d.barrel().maxStars() : 1)));
+            b.getWorld().playSound(b.getLocation(), Sound.BLOCK_BARREL_OPEN, 1f, 1f);
+            return;
+        }
+
+        // --- пустая бочка: Shift + ПКМ пустой рукой = запуск, иначе обычное открытие ---
+        if (p.isSneaking() && inHand.getType().isAir()) {
+            e.setCancelled(true);
+            startBarrel(b, st, pdc, p, now);
+        } else {
+            p.sendActionBar(ItemFactory.text("&7Положите ингредиенты, затем &eShift+ПКМ &7пустой рукой — запуск"));
+        }
+    }
+
+    private void startBarrel(Block b, Barrel st, PersistentDataContainer pdc, Player p, long now) {
+        Inventory inv = st.getSnapshotInventory();
+        Map<String, Integer> have = new HashMap<>();
+        for (ItemStack s : inv.getContents()) {
+            if (s != null && !s.getType().isAir()) have.merge(plugin.items().keyOf(s), s.getAmount(), Integer::sum);
+        }
+        if (have.isEmpty()) {
+            p.sendActionBar(ItemFactory.text("&cБочка пуста. Загрузите ингредиенты (ПКМ без Shift)."));
+            return;
+        }
+
+        Drink found = null;
+        int batches = 0;
+        int maxBatches = Math.max(1, plugin.getConfig().getInt("max-batches", 6));
+        for (Drink d : plugin.drinks().all()) {
+            Drink.BarrelRecipe r = d.barrel();
+            if (r == null || r.ingredients().isEmpty()) continue;
+            if (!r.ingredients().keySet().containsAll(have.keySet())) continue; // в бочке лишнее
+            int n = Integer.MAX_VALUE;
+            for (Map.Entry<String, Integer> en : r.ingredients().entrySet()) {
+                n = Math.min(n, have.getOrDefault(en.getKey(), 0) / Math.max(1, en.getValue()));
+            }
+            if (n >= 1) {
+                found = d;
+                batches = Math.min(n, maxBatches);
+                break;
+            }
+        }
+        if (found == null) {
+            p.sendActionBar(ItemFactory.text("&cНет рецепта под эти ингредиенты. Список: &e/brewcraft recipes"));
+            return;
+        }
+
+        // списываем ингредиенты
+        Map<String, Integer> need = new HashMap<>();
+        for (Map.Entry<String, Integer> en : found.barrel().ingredients().entrySet()) {
+            need.put(en.getKey(), en.getValue() * batches);
+        }
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (s == null || s.getType().isAir()) continue;
+            String key = plugin.items().keyOf(s);
+            int rem = need.getOrDefault(key, 0);
+            if (rem <= 0) continue;
+            int take = Math.min(rem, s.getAmount());
+            need.put(key, rem - take);
+            if (take >= s.getAmount()) {
+                inv.setItem(i, null);
+            } else {
+                ItemStack c = s.clone();
+                c.setAmount(s.getAmount() - take);
+                inv.setItem(i, c);
+            }
+        }
+
+        int count = batches * found.barrel().yield();
+        long dur = (long) (found.barrel().minutes() * 60_000L / timeScale());
+        pdc.set(Keys.B_STATE, STR, "F");
+        pdc.set(Keys.B_START, LONG, now);
+        pdc.set(Keys.B_DUR, LONG, dur);
+        pdc.set(Keys.B_RESULT, STR, found.id());
+        pdc.set(Keys.B_COUNT, INT, count);
+        st.update(true);
+
+        b.getWorld().playSound(b.getLocation(), Sound.BLOCK_BARREL_CLOSE, 1f, 0.8f);
+        p.sendActionBar(ItemFactory.text("&aБрожение запущено: " + found.name() + " &7×" + count
+                + " &7— готово через &e" + fmt(dur)));
+    }
+
+    private void clearBarrel(PersistentDataContainer pdc) {
+        pdc.remove(Keys.B_STATE);
+        pdc.remove(Keys.B_START);
+        pdc.remove(Keys.B_DUR);
+        pdc.remove(Keys.B_RESULT);
+        pdc.remove(Keys.B_COUNT);
+    }
+
+    // ------------------------------------------------------------------ АППАРАТ
+
+    private boolean heated(Block still) {
+        Block below = still.getRelative(BlockFace.DOWN);
+        Material m = below.getType();
+        if (m == Material.CAMPFIRE || m == Material.SOUL_CAMPFIRE) {
+            return below.getBlockData() instanceof Lightable l && l.isLit();
+        }
+        return m == Material.LAVA || m == Material.MAGMA_BLOCK;
+    }
+
+    private void still(PlayerInteractEvent e, Block b, Player p, ItemStack inHand) {
+        e.setCancelled(true); // не открываем ванильную печь
+        Furnace st = (Furnace) b.getState();
+        PersistentDataContainer pdc = st.getPersistentDataContainer();
+        long now = System.currentTimeMillis();
+
+        // --- аппарат работает / готово ---
+        if (pdc.has(Keys.S_STATE, STR)) {
+            long start = pdc.getOrDefault(Keys.S_START, LONG, now);
+            long end = pdc.getOrDefault(Keys.S_END, LONG, now);
+            Drink out = plugin.drinks().get(pdc.get(Keys.S_RESULT, STR));
+            int count = pdc.getOrDefault(Keys.S_COUNT, INT, 0);
+            if (out == null) {
+                clearStill(pdc);
+                st.update(true);
+                return;
+            }
+            if (now < end) {
+                int pct = (int) Math.min(100, (now - start) * 100 / Math.max(1, end - start));
+                p.sendActionBar(ItemFactory.text("&6Перегонка: &e" + pct + "% &7— осталось &e" + fmt(end - now)));
+                return;
+            }
+            ItemFactory.give(p, plugin.items().drink(out, 1, 1), count);
+            clearStill(pdc);
+            st.update(true);
+            p.sendActionBar(ItemFactory.text("&aВы собрали: " + out.name() + " &7×" + count));
+            b.getWorld().playSound(b.getLocation(), Sound.ITEM_BOTTLE_FILL, 1f, 1f);
+            return;
+        }
+
+        // --- пусто: ждём бутылку в руке ---
+        String did = plugin.items().drinkId(inHand);
+        Drink in = plugin.drinks().get(did);
+        if (in == null || in.distill() == null) {
+            p.sendActionBar(ItemFactory.text("&7Возьмите в руку бутылку браги или напитка для перегонки"));
+            return;
+        }
+        Drink out = plugin.drinks().get(in.distill().result());
+        if (out == null) {
+            p.sendActionBar(ItemFactory.text("&cОшибка конфига: нет напитка " + in.distill().result()));
+            return;
+        }
+        if (!heated(b)) {
+            p.sendActionBar(ItemFactory.text("&cАппарат нужно поставить на горящий костёр (или лаву/магму)"));
+            return;
+        }
+
+        int cap = Math.max(1, plugin.getConfig().getInt("still.capacity", 16));
+        int amount = Math.min(inHand.getAmount(), cap);
+        int outCount = Math.max(1, (int) Math.floor(amount * in.distill().ratio()));
+        long dur = (long) (amount * in.distill().secondsPerBottle() * 1000L / timeScale());
+
+        pdc.set(Keys.S_STATE, STR, "R");
+        pdc.set(Keys.S_START, LONG, now);
+        pdc.set(Keys.S_END, LONG, now + dur);
+        pdc.set(Keys.S_RESULT, STR, out.id());
+        pdc.set(Keys.S_COUNT, INT, outCount);
+        st.update(true);
+
+        if (p.getGameMode() != GameMode.CREATIVE) {
+            p.getInventory().getItemInMainHand().subtract(amount);
+            ItemFactory.give(p, new ItemStack(Material.GLASS_BOTTLE), amount);
+        }
+        b.getWorld().playSound(b.getLocation(), Sound.BLOCK_BREWING_STAND_BREW, 1f, 1f);
+        p.sendActionBar(ItemFactory.text("&aПерегонка запущена: " + out.name() + " &7×" + outCount
+                + " &7— готово через &e" + fmt(dur)));
+    }
+
+    private void clearStill(PersistentDataContainer pdc) {
+        pdc.remove(Keys.S_STATE);
+        pdc.remove(Keys.S_START);
+        pdc.remove(Keys.S_END);
+        pdc.remove(Keys.S_RESULT);
+        pdc.remove(Keys.S_COUNT);
+    }
+
+    private static String fmt(long ms) {
+        long s = Math.max(0, ms / 1000);
+        return (s >= 60 ? (s / 60) + " мин " : "") + (s % 60) + " с";
+    }
+}
+
+package dev.brewcraft;
+
+import org.bukkit.HeightMap;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.Ageable;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.ChunkLoadEvent;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Дикие заросли винограда и хмеля в новых чанках.
+ * Работает через RegionScheduler чанка, поэтому безопасно для Folia.
+ * Растения не выходят за границы своего чанка, чтобы не трогать соседние регионы.
+ */
+public final class WildPlants implements Listener {
+    private final BrewCraft plugin;
+
+    public WildPlants(BrewCraft plugin) {
+        this.plugin = plugin;
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent e) {
+        if (!e.isNewChunk()) return;
+        if (!plugin.getConfig().getBoolean("wild-plants.enabled", true)) return;
+        World w = e.getWorld();
+        if (w.getEnvironment() != World.Environment.NORMAL) return;
+        int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
+        plugin.getServer().getRegionScheduler().run(plugin, w, cx, cz, task -> populate(w, cx, cz, 1.0));
+    }
+
+    /** boost умножает шансы (используется командой /bc wild). */
+    public void populate(World w, int cx, int cz, double boost) {
+        if (!w.isChunkLoaded(cx, cz)) return;
+        var cfg = plugin.getConfig();
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        if (r.nextDouble() < cfg.getDouble("wild-plants.grape-chance", 0.1) * boost) {
+            patch(w, cx, cz, true, biomes("wild-plants.grape-biomes"));
+        }
+        if (r.nextDouble() < cfg.getDouble("wild-plants.hop-chance", 0.1) * boost) {
+            patch(w, cx, cz, false, biomes("wild-plants.hop-biomes"));
+        }
+    }
+
+    private Set<String> biomes(String path) {
+        List<String> l = plugin.getConfig().getStringList(path);
+        Set<String> s = new HashSet<>();
+        for (String b : l) s.add(b.toLowerCase());
+        return s;
+    }
+
+    private void patch(World w, int cx, int cz, boolean grape, Set<String> biomes) {
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        int minX = cx * 16, minZ = cz * 16;
+        int centerX = minX + 2 + r.nextInt(12);
+        int centerZ = minZ + 2 + r.nextInt(12);
+        int attempts = 3 + r.nextInt(4);
+        for (int i = 0; i < attempts; i++) {
+            int x = Math.max(minX, Math.min(minX + 15, centerX + r.nextInt(5) - 2));
+            int z = Math.max(minZ, Math.min(minZ + 15, centerZ + r.nextInt(5) - 2));
+            int y = w.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+            Block ground = w.getBlockAt(x, y, z);
+            if (ground.getType() != Material.GRASS_BLOCK) continue;
+            if (!biomes.isEmpty() && !biomes.contains(ground.getBiome().key().value())) continue;
+            Block above = ground.getRelative(0, 1, 0);
+            if (!above.getType().isAir()) continue;
+
+            if (grape) {
+                above.setType(Material.SWEET_BERRY_BUSH, false);
+                setAge(above, r.nextInt(4));
+                plugin.crops().set(above, "grape");
+            } else {
+                ground.setType(Material.FARMLAND, false);
+                above.setType(Material.BEETROOTS, false);
+                setAge(above, 1 + r.nextInt(3));
+                plugin.crops().set(above, "hop");
+            }
+        }
+    }
+
+    private void setAge(Block b, int age) {
+        if (b.getBlockData() instanceof Ageable a) {
+            a.setAge(Math.min(age, a.getMaximumAge()));
+            b.setBlockData(a, false);
+        }
+    }
+}
