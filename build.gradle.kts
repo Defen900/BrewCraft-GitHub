@@ -10,10 +10,11 @@ java {
 }
 
 repositories {
-    mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
+    mavenCentral {
+        content { excludeGroup("io.papermc.paper") }
+    }
 }
-
 dependencies {
     // Folia API для Minecraft 26.3 (схема версий: 26.3.build.<номер>-stable)
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
