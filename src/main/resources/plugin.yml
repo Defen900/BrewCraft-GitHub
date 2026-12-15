@@ -1,0 +1,16 @@
+name: BrewCraft
+version: 1.0.0
+main: dev.brewcraft.BrewCraft
+api-version: '26.3'
+folia-supported: true
+authors: [BrewCraft]
+description: Виноделие, пивоварение и самогоноварение со своими растениями, бочками, аппаратом и моделями.
+commands:
+  brewcraft:
+    description: Команды BrewCraft
+    usage: /brewcraft <give|list|recipes|reload|sober|drunk>
+    aliases: [bc, brew]
+permissions:
+  brewcraft.admin:
+    description: Администрирование BrewCraft
+    default: op

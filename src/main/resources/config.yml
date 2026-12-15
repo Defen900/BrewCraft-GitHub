@@ -1,0 +1,34 @@
+# Множитель скорости ВСЕХ процессов (брожение, выдержка, перегонка).
+# 1.0 = как в drinks.yml, 60 = в 60 раз быстрее (удобно для теста).
+time-scale: 1.0
+
+# Максимум "партий" за один запуск бочки
+max-batches: 6
+
+still:
+  capacity: 16        # сколько бутылок можно залить в аппарат за раз
+
+drunk:
+  strength: 0.8       # сколько опьянения даёт 1% крепости напитка
+  decay-per-5s: 1.0   # на сколько падает опьянение каждые 5 секунд
+  nausea-at: 25       # тошнота (качает экран)
+  slow-at: 45         # замедление
+  blind-at: 65        # потемнение в глазах
+  pass-out-at: 90     # "вырубило"
+
+# Ресурспак с моделями (собран в BrewCraft-ResourcePack.zip).
+# Выложите zip на любой хостинг с прямой ссылкой и впишите сюда url и sha1.
+resource-pack:
+  enabled: false
+  url: ""
+  sha1: ""
+  required: false
+
+# Дикие растения в мире (появляются в НОВЫХ чанках обычного мира).
+# Для уже исследованных мест: /bc wild [радиус в чанках]
+wild-plants:
+  enabled: true
+  grape-chance: 0.10     # шанс заросли винограда на новый чанк (10%)
+  hop-chance: 0.10       # шанс заросли хмеля на новый чанк (10%)
+  grape-biomes: [plains, sunflower_plains, meadow, forest, flower_forest, birch_forest, savanna]
+  hop-biomes: [plains, sunflower_plains, meadow, forest, birch_forest, taiga]

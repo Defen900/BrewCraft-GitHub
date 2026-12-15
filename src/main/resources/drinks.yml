@@ -1,0 +1,203 @@
+# ============================================================
+#  drinks.yml — все напитки. Добавляйте свои по образцу!
+#
+#  id напитка = имя секции. Поля:
+#   name, model (имя модели из ресурспака), abv (крепость %), drinkable,
+#   lore, effects ["эффект:тики:уровень"]
+#   barrel:   рецепт для бродильной бочки
+#       ingredients: ключ -> количество. Ключ это:
+#           * id кастомного предмета: grapes, hops
+#           * "d-<id напитка>"  (бутылка другого напитка, для выдержки)
+#           * ванильный материал строчными: wheat, apple, potato, sugar...
+#       minutes, yield (бутылок за партию),
+#       aging-step-minutes (+1★ за каждые N минут ПОСЛЕ готовности, 0 = нет),
+#       max-stars
+#   distill:  перегонка в самогонном аппарате
+#       result (id напитка), seconds-per-bottle, ratio (выход, 0.5 = 2 -> 1)
+# ============================================================
+drinks:
+
+  # ---------- ВИНОДЕЛИЕ ----------
+  wine_red:
+    name: "&5Красное вино"
+    model: wine_red
+    abv: 12
+    lore: ["&7Терпкое и густое. Чем дольше в бочке, тем лучше."]
+    effects: ["regeneration:100:0"]
+    barrel:
+      ingredients: {grapes: 8}
+      minutes: 20
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+    distill: {result: brandy_raw, seconds-per-bottle: 8, ratio: 0.5}
+
+  wine_white:
+    name: "&eДесертное вино"
+    model: wine_white
+    abv: 15
+    lore: ["&7Сладкое, из винограда и сахара."]
+    effects: ["regeneration:120:0"]
+    barrel:
+      ingredients: {grapes: 6, sugar: 3}
+      minutes: 20
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+    distill: {result: brandy_raw, seconds-per-bottle: 8, ratio: 0.5}
+
+  brandy_raw:
+    name: "&6Коньячный спирт"
+    model: brandy_raw
+    abv: 55
+    lore: ["&7Резкий. Просится в бочку на выдержку."]
+    effects: ["nausea:100:0"]
+
+  cognac:
+    name: "&6Коньяк"
+    model: cognac
+    abv: 40
+    lore: ["&7Выдержан в дубовой бочке."]
+    effects: ["strength:200:0"]
+    barrel:
+      ingredients: {d-brandy_raw: 4}
+      minutes: 30
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+
+  # ---------- ПИВО ----------
+  beer:
+    name: "&6Пиво"
+    model: beer
+    abv: 5
+    lore: ["&7Пшеница и хмель."]
+    effects: ["haste:200:0"]
+    barrel:
+      ingredients: {wheat: 6, hops: 2}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: whiskey_raw, seconds-per-bottle: 8, ratio: 0.5}
+
+  whiskey_raw:
+    name: "&eЗерновой дистиллят"
+    model: whiskey_raw
+    abv: 60
+    lore: ["&7Белая собака. Надо выдержать в бочке."]
+    effects: ["nausea:100:0"]
+
+  whiskey:
+    name: "&6Виски"
+    model: whiskey
+    abv: 43
+    lore: ["&7Выдержанный зерновой дистиллят."]
+    effects: ["strength:300:0"]
+    barrel:
+      ingredients: {d-whiskey_raw: 4}
+      minutes: 25
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+
+  # ---------- СИДР ----------
+  cider:
+    name: "&6Сидр"
+    model: cider
+    abv: 6
+    lore: ["&7Яблочный, шипучий."]
+    effects: ["speed:200:0"]
+    barrel:
+      ingredients: {apple: 6}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: calvados, seconds-per-bottle: 8, ratio: 0.5}
+
+  calvados:
+    name: "&6Кальвадос"
+    model: calvados
+    abv: 40
+    lore: ["&7Яблочный бренди."]
+    effects: ["regeneration:80:1"]
+
+  # ---------- МЕДОВУХА ----------
+  mead:
+    name: "&eМедовуха"
+    model: mead
+    abv: 10
+    lore: ["&7Древний напиток из мёда."]
+    effects: ["regeneration:140:0"]
+    barrel:
+      ingredients: {honey_bottle: 4}
+      minutes: 15
+      yield: 4
+      aging-step-minutes: 30
+      max-stars: 5
+
+  # ---------- САМОГОН ----------
+  mash_potato:
+    name: "&7Картофельная брага"
+    model: mash_potato
+    abv: 3
+    lore: ["&7Мутная и кислая. Лучше перегнать."]
+    effects: ["nausea:120:0"]
+    barrel:
+      ingredients: {potato: 10, sugar: 2}
+      minutes: 8
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: samogon, seconds-per-bottle: 6, ratio: 0.5}
+
+  samogon:
+    name: "&fСамогон"
+    model: samogon
+    abv: 40
+    lore: ["&7Первач. Неочищенный, дерёт горло."]
+    effects: ["nausea:100:0"]
+    distill: {result: vodka, seconds-per-bottle: 8, ratio: 0.7}
+
+  vodka:
+    name: "&bВодка"
+    model: vodka
+    abv: 40
+    lore: ["&7Двойная перегонка. Чистая, как слеза."]
+    effects: ["resistance:200:0"]
+
+  # ---------- РОМ ----------
+  mash_cane:
+    name: "&7Тростниковая брага"
+    model: mash_cane
+    abv: 4
+    lore: ["&7Сладковатая и мутная."]
+    effects: ["nausea:100:0"]
+    barrel:
+      ingredients: {sugar_cane: 10}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: rum_white, seconds-per-bottle: 8, ratio: 0.5}
+
+  rum_white:
+    name: "&fБелый ром"
+    model: rum_white
+    abv: 50
+    lore: ["&7Свежий дистиллят. Ждёт бочку."]
+    effects: ["nausea:80:0"]
+
+  rum:
+    name: "&6Тёмный ром"
+    model: rum
+    abv: 40
+    lore: ["&7Выдержан в бочке, пахнет приключениями."]
+    effects: ["speed:300:1"]
+    barrel:
+      ingredients: {d-rum_white: 4}
+      minutes: 25
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
