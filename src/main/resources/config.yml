@@ -89,6 +89,7 @@ toast:
 tasting:
   xp-per-new-drink: 5   # + крепость/5
   complete-reward-xp: 500
+  advancements: true    # выдавать достижения (нужен датапак BrewCraft-Advancements.zip в <мир>/datapacks/)
 
 # Ресурспак с моделями (собран в BrewCraft-ResourcePack.zip).
 # Выложите zip на любой хостинг с прямой ссылкой и впишите сюда url и sha1.
