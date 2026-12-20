@@ -4,7 +4,6 @@ import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.Ageable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.ChunkLoadEvent;
@@ -72,23 +71,13 @@ public final class WildPlants implements Listener {
             Block above = ground.getRelative(0, 1, 0);
             if (!above.getType().isAir()) continue;
 
+            if (plugin.plants().find(above) != null) continue;
             if (grape) {
-                above.setType(Material.SWEET_BERRY_BUSH, false);
-                setAge(above, r.nextInt(4));
-                plugin.crops().set(above, "grape");
+                plugin.plants().spawn(above, plugin.plants().type("grape"), r.nextInt(4));
             } else {
                 ground.setType(Material.FARMLAND, false);
-                above.setType(Material.BEETROOTS, false);
-                setAge(above, 1 + r.nextInt(3));
-                plugin.crops().set(above, "hop");
+                plugin.plants().spawn(above, plugin.plants().type("hop"), 1 + r.nextInt(3));
             }
-        }
-    }
-
-    private void setAge(Block b, int age) {
-        if (b.getBlockData() instanceof Ageable a) {
-            a.setAge(Math.min(age, a.getMaximumAge()));
-            b.setBlockData(a, false);
         }
     }
 }

@@ -27,7 +27,7 @@ public final class BrewCommand implements TabExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] a) {
         if (a.length == 0) {
-            msg(sender, "&6BrewCraft &7— &e/bc recipes &7(рецепты), &e/bc list &7(напитки)");
+            msg(sender, "&6BrewCraft &7— &e/bc recipes [стр] &7(рецепты), &e/bc list &7(напитки), &e/bc journal &7(дегустации, похмелье)");
             if (sender.hasPermission("brewcraft.admin")) {
                 msg(sender, "&7Админ: &e/bc give <игрок> <id> [кол-во] [★] &7, &e/bc reload&7, &e/bc sober <игрок>&7, &e/bc drunk <игрок> <число>&7, &e/bc wild [радиус]");
             }
@@ -38,27 +38,54 @@ public final class BrewCommand implements TabExecutor {
             case "list" -> {
                 msg(sender, "&6Напитки:");
                 for (Drink d : plugin.drinks().all()) {
-                    msg(sender, " &e" + d.id() + " &7— " + d.name() + " &7(" + (int) d.abv() + "%)");
+                    msg(sender, " &e" + d.id() + " &7— " + d.name() + " &7(" + (d.sober() > 0 ? "безалкогольный" : (int) d.abv() + "%") + ")");
                 }
                 return true;
             }
             case "recipes" -> {
-                msg(sender, "&6Рецепты бочки &7(ингредиенты кладутся в бочку, запуск — Shift+ПКМ пустой рукой):");
+                List<String> lines = new ArrayList<>();
+                lines.add("&6Рецепты бочки &7(ингредиенты кладутся в бочку, запуск — Shift+ПКМ пустой рукой):");
                 for (Drink d : plugin.drinks().all()) {
                     Drink.BarrelRecipe r = d.barrel();
                     if (r == null) continue;
                     String ing = r.ingredients().entrySet().stream()
                             .map(en -> "&f" + plugin.items().labelOf(en.getKey()) + " &7×" + en.getValue())
                             .collect(Collectors.joining("&7, "));
-                    msg(sender, " " + d.name() + "&7: " + ing + " &7→ ×" + r.yield() + ", " + r.minutes() + " мин");
+                    lines.add(" " + d.name() + "&7: " + ing + " &7→ ×" + r.yield() + ", " + r.minutes() + " мин");
                 }
-                msg(sender, "&6Перегонка &7(аппарат на горящем костре, ПКМ бутылкой в руке):");
+                lines.add("&6Перегонка &7(аппарат на горящем костре, ПКМ бутылкой в руке; костёр душ быстрее, лава/магма — ещё быстрее, но с потерями):");
                 for (Drink d : plugin.drinks().all()) {
                     if (d.distill() == null) continue;
                     Drink out = plugin.drinks().get(d.distill().result());
                     if (out == null) continue;
-                    msg(sender, " " + d.name() + " &7→ " + out.name());
+                    lines.add(" " + d.name() + " &7→ " + out.name());
                 }
+                final int pageSize = 14;
+                int pages = Math.max(1, (lines.size() + pageSize - 1) / pageSize);
+                int page = Math.max(1, Math.min(pages, a.length > 1 ? parse(a[1], 1) : 1));
+                msg(sender, "&8—— &6Рецепты &7(стр. " + page + "/" + pages + ", &e/bc recipes <стр>&7) &8——");
+                for (int k = (page - 1) * pageSize; k < Math.min(lines.size(), page * pageSize); k++) {
+                    msg(sender, lines.get(k));
+                }
+                return true;
+            }
+            case "journal" -> {
+                if (!(sender instanceof Player pl)) {
+                    msg(sender, "&cТолько для игрока.");
+                    return true;
+                }
+                var tasted = plugin.drunk().tasted(pl);
+                long total = plugin.drinks().all().stream().filter(Drink::alcoholic).count();
+                long have = plugin.drinks().all().stream().filter(d -> d.alcoholic() && tasted.contains(d.id())).count();
+                msg(sender, "&8—— &6Журнал дегустаций &7(" + have + "/" + total + ") &8——");
+                for (Drink d : plugin.drinks().all()) {
+                    if (!d.alcoholic()) continue;
+                    boolean ok = tasted.contains(d.id());
+                    msg(sender, ok ? " &a✔ " + d.name() : " &8✘ ???  &8(" + d.id() + ")");
+                }
+                msg(sender, "&7Толерантность: &e" + plugin.drunk().tolerancePercent(pl) + "%"
+                        + " &7| Опьянение: &e" + (int) plugin.drunk().level(pl)
+                        + (plugin.drunk().isHungover(pl) ? " &7| &8Похмелье: " + plugin.drunk().hangoverLeftSeconds(pl) + " с" : ""));
                 return true;
             }
             default -> {}
@@ -127,7 +154,7 @@ public final class BrewCommand implements TabExecutor {
                     msg(sender, "&c/bc sober <игрок>");
                     return true;
                 }
-                t.getScheduler().run(plugin, task -> plugin.drunk().set(t, 0), null);
+                t.getScheduler().run(plugin, task -> plugin.drunk().sober(t), null);
                 msg(sender, "&a" + t.getName() + " трезвеет.");
             }
             case "drunk" -> {
@@ -168,7 +195,7 @@ public final class BrewCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] a) {
         List<String> out = new ArrayList<>();
         if (a.length == 1) {
-            out.addAll(List.of("list", "recipes"));
+            out.addAll(List.of("list", "recipes", "journal"));
             if (sender.hasPermission("brewcraft.admin")) out.addAll(List.of("give", "reload", "sober", "drunk", "wild"));
         } else if (a.length == 2 && sender.hasPermission("brewcraft.admin")) {
             Bukkit.getOnlinePlayers().forEach(p -> out.add(p.getName()));

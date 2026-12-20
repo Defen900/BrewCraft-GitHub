@@ -76,7 +76,8 @@ public final class DrinkRegistry {
         }
 
         return new Drink(id, s.getString("name", id), s.getString("model", id), s.getDouble("abv", 5),
-                s.getBoolean("drinkable", true), s.getStringList("lore"), effects, barrel, distill);
+                s.getBoolean("drinkable", true), s.getStringList("lore"), effects, barrel, distill,
+                Math.max(0, s.getDouble("sober", 0)), s.getBoolean("cure", false));
     }
 
     public Drink get(String id) {

@@ -1,13 +1,13 @@
 package dev.brewcraft;
 
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.Ageable;
-import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -15,44 +15,33 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
-
-/** Посадка, сбор и ломание новых растений: виноград и хмель. */
+/**
+ * Посадка, сбор и ломание винограда и хмеля. Сами растения — сущности (см. {@link PlantManager}),
+ * поэтому кликать по ним приходится как по сущностям, а не как по блокам.
+ */
 public final class CropListener implements Listener {
-
-    /** Описание культуры. Реальный блок — ванильный (растёт сам и от костной муки), метка — в чанке. */
-    private record Crop(String id, Material material, String seedId, String produceId,
-                        boolean perennial, int ripeAge, Set<Material> soils) {}
-
     private final BrewCraft plugin;
-    private final CropStore store;
-    private final Map<String, Crop> byId = new HashMap<>();
-    private final Map<String, Crop> bySeed = new HashMap<>();
+    private final PlantManager plants;
 
     public CropListener(BrewCraft plugin) {
         this.plugin = plugin;
-        this.store = plugin.crops();
-
-        Set<Material> vineSoil = EnumSet.of(Material.GRASS_BLOCK, Material.DIRT, Material.PODZOL,
-                Material.COARSE_DIRT, Material.ROOTED_DIRT, Material.FARMLAND, Material.MOSS_BLOCK);
-        // Виноград: куст-лоза, многолетний (после сбора возвращается в стадию 1 и растёт заново)
-        add(new Crop("grape", Material.SWEET_BERRY_BUSH, "grape_seeds", "grapes", true, 2, vineSoil));
-        // Хмель: однолетний, сажать на грядку
-        add(new Crop("hop", Material.BEETROOTS, "hop_seeds", "hops", false, 3, EnumSet.of(Material.FARMLAND)));
+        this.plants = plugin.plants();
     }
 
-    private void add(Crop c) {
-        byId.put(c.id(), c);
-        bySeed.put(c.seedId(), c);
+    /** Выполнить действие в потоке региона сущности (требование Folia). */
+    private void onOwner(Entity en, Runnable action) {
+        if (plugin.getServer().isOwnedByCurrentRegion(en)) action.run();
+        else en.getScheduler().run(plugin, task -> action.run(), null);
     }
+
+    // ---------------------------------------------------------------- посадка
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onInteract(PlayerInteractEvent e) {
@@ -63,68 +52,94 @@ public final class CropListener implements Listener {
         Player p = e.getPlayer();
         ItemStack hand = e.getItem();
 
-        // ---- посадка ----
         String seedId = plugin.items().customId(hand);
-        Crop seedCrop = seedId == null ? null : bySeed.get(seedId);
-        if (seedCrop != null) {
-            // наши семена никогда не должны посадить ванильную пшеницу/свёклу
-            e.setUseItemInHand(Event.Result.DENY);
-            if (e.useInteractedBlock() == Event.Result.DENY) return;
-            if (clicked.getType().isInteractable() && !p.isSneaking()) return;
-            if (e.getBlockFace() != BlockFace.UP) return;
-            if (!seedCrop.soils().contains(clicked.getType())) {
-                p.sendActionBar(ItemFactory.text("&cСюда это не посадить"));
-                return;
-            }
-            Block target = clicked.getRelative(BlockFace.UP);
-            if (!target.getType().isAir()) return;
-            target.setType(seedCrop.material(), false);
-            store.set(target, seedCrop.id());
-            target.getWorld().playSound(target.getLocation(), Sound.ITEM_CROP_PLANT, 1f, 1f);
-            if (p.getGameMode() != GameMode.CREATIVE) p.getInventory().getItemInMainHand().subtract();
+        PlantManager.Type t = plants.bySeed(seedId);
+        if (t == null) return;
+
+        // наши семена никогда не должны посадить ванильную пшеницу/свёклу
+        e.setUseItemInHand(Event.Result.DENY);
+        if (e.useInteractedBlock() == Event.Result.DENY) return;
+        if (clicked.getType().isInteractable() && !p.isSneaking()) return;
+        if (e.getBlockFace() != BlockFace.UP) return;
+        if (!t.soils().contains(clicked.getType())) {
+            p.sendActionBar(ItemFactory.text("&cСюда это не посадить"));
             return;
         }
+        Block target = clicked.getRelative(BlockFace.UP);
+        if (!target.getType().isAir()) return;
+        if (plants.find(target) != null) return;
 
-        // ---- сбор спелого винограда ПКМ ----
-        String mark = store.get(clicked);
-        if (mark == null) return;
-        Crop c = byId.get(mark);
-        if (c == null || clicked.getType() != c.material() || !c.perennial()) return;
-        if (hand != null && hand.getType() == Material.BONE_MEAL) return;
-        if (e.useInteractedBlock() == Event.Result.DENY) return;
+        plants.spawn(target, t, 0);
+        target.getWorld().playSound(target.getLocation(), Sound.ITEM_CROP_PLANT, 1f, 1f);
+        if (p.getGameMode() != GameMode.CREATIVE) p.getInventory().getItemInMainHand().subtract();
+    }
 
-        BlockData bd = clicked.getBlockData();
-        if (bd instanceof Ageable age && age.getAge() >= c.ripeAge()) {
+    // ---------------------------------------------------------------- ПКМ по растению
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onInteractEntity(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (!(e.getRightClicked() instanceof Interaction hit)) return;
+        PlantManager.Type t = plants.typeOf(hit);
+        if (t == null) return;
+        e.setCancelled(true);
+
+        Player p = e.getPlayer();
+        ItemStack hand = p.getInventory().getItemInMainHand();
+        boolean creative = p.getGameMode() == GameMode.CREATIVE;
+
+        if (hand.getType() == Material.BONE_MEAL) {
+            if (plants.stage(hit) < PlantManager.MAX_STAGE) {
+                if (!creative) hand.subtract();
+                onOwner(hit, () -> plants.bonemeal(hit));
+            }
+            return;
+        }
+        // спелый виноград собирается ПКМ (хмель — только ломанием, как свёкла)
+        if (t.perennial()) onOwner(hit, () -> plants.harvest(hit));
+    }
+
+    // ---------------------------------------------------------------- удар по растению (ломание)
+
+    // Удар по Interaction-сущности в разных версиях приходит то как PrePlayerAttackEntityEvent,
+    // то как EntityDamageByEntityEvent — слушаем оба, повторное срабатывание безвредно.
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onAttack(PrePlayerAttackEntityEvent e) {
+        if (e.getAttacked() instanceof Interaction hit && plants.typeOf(hit) != null) {
             e.setCancelled(true);
-            int amount = 1 + ThreadLocalRandom.current().nextInt(age.getAge() == age.getMaximumAge() ? 3 : 2);
-            drop(clicked, plugin.items().custom(c.produceId(), amount));
-            age.setAge(1);
-            clicked.setBlockData(age, false);
-            clicked.getWorld().playSound(clicked.getLocation(), Sound.BLOCK_SWEET_BERRY_BUSH_PICK_BERRIES, 1f, 1f);
+            punch(e.getPlayer(), hit);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onBreak(BlockBreakEvent e) {
-        Block b = e.getBlock();
-        String mark = store.get(b);
-        if (mark == null) return;
-        store.remove(b);
-        Crop c = byId.get(mark);
-        if (c == null || b.getType() != c.material()) return;
-
-        e.setDropItems(false); // убираем ванильные ягоды/свёклу
-        if (e.getPlayer().getGameMode() == GameMode.CREATIVE) return;
-
-        boolean ripe = b.getBlockData() instanceof Ageable a && a.getAge() >= c.ripeAge();
-        ThreadLocalRandom r = ThreadLocalRandom.current();
-        drop(b, plugin.items().custom(c.seedId(), 1 + (ripe && r.nextBoolean() ? 1 : 0)));
-        if (ripe) drop(b, plugin.items().custom(c.produceId(), 1 + r.nextInt(3)));
+    public void onDamage(EntityDamageByEntityEvent e) {
+        if (e.getEntity() instanceof Interaction hit && e.getDamager() instanceof Player p
+                && plants.typeOf(hit) != null) {
+            e.setCancelled(true);
+            punch(p, hit);
+        }
     }
 
-    private void drop(Block b, ItemStack stack) {
-        if (stack == null) return;
-        Location loc = b.getLocation().add(0.5, 0.5, 0.5);
-        b.getWorld().dropItemNaturally(loc, stack);
+    private void punch(Player p, Interaction hit) {
+        boolean creative = p.getGameMode() == GameMode.CREATIVE;
+        onOwner(hit, () -> {
+            if (hit.isValid()) plants.breakByPlayer(hit, creative);
+        });
+    }
+
+    // ---------------------------------------------------------------- блоки рядом с растением
+
+    /** Сломали землю под растением — оно падает сразу, не ждёт проверки. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
+        Interaction hit = plants.find(e.getBlock().getRelative(BlockFace.UP));
+        if (hit == null) return;
+        plants.uproot(hit, e.getPlayer().getGameMode() != GameMode.CREATIVE);
+    }
+
+    /** Как и у ванильных посевов, в клетку с растением ничего поставить нельзя. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent e) {
+        if (plants.find(e.getBlockPlaced()) != null) e.setCancelled(true);
     }
 }

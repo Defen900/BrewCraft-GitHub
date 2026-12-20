@@ -1,5 +1,6 @@
 package dev.brewcraft;
 
+import org.bukkit.Chunk;
 import org.bukkit.block.Block;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -8,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
+ * УСТАРЕЛО: раньше растения были ванильными блоками (куст ягод / свёкла) с меткой в чанке.
+ * Теперь растения — сущности (см. PlantManager); класс нужен только для переноса старых посадок.
  * Метки "это наше растение" хранятся в PersistentDataContainer чанка,
  * формат: "x,y,z=cropId;x,y,z=cropId".
  * Вызывать нужно из потока региона, которому принадлежит блок (в событиях это так).
@@ -56,5 +59,17 @@ public final class CropStore {
         PersistentDataContainer pdc = b.getChunk().getPersistentDataContainer();
         if (entries.isEmpty()) pdc.remove(Keys.CROPS);
         else pdc.set(Keys.CROPS, PersistentDataType.STRING, String.join(";", entries));
+    }
+
+    /** Забрать и стереть все старые метки чанка (для миграции в PlantManager). */
+    public List<String> drain(Chunk c) {
+        PersistentDataContainer pdc = c.getPersistentDataContainer();
+        String raw = pdc.get(Keys.CROPS, PersistentDataType.STRING);
+        List<String> list = new ArrayList<>();
+        if (raw != null && !raw.isEmpty()) {
+            for (String e : raw.split(";")) if (!e.isEmpty()) list.add(e);
+        }
+        pdc.remove(Keys.CROPS);
+        return list;
     }
 }

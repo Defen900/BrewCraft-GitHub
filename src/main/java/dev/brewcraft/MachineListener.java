@@ -66,6 +66,21 @@ public final class MachineListener implements Listener {
         plugin.visuals().spawn(b, id);
     }
 
+    /**
+     * Модель аппарата выше одного блока (~1.8): нижняя часть закрывает ванильную печь, верхняя —
+     * перегонный куб с трубкой. Поэтому над аппаратом должно быть свободно, иначе модель врежется
+     * в соседний блок.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlaceCheck(BlockPlaceEvent e) {
+        if (!"still".equals(plugin.items().customId(e.getItemInHand()))) return;
+        Block above = e.getBlockPlaced().getRelative(BlockFace.UP);
+        if (!above.getType().isAir()) {
+            e.setCancelled(true);
+            e.getPlayer().sendActionBar(ItemFactory.text("&cНад аппаратом нужен свободный блок — он выше обычного"));
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {
         Block b = e.getBlock();
@@ -271,13 +286,33 @@ public final class MachineListener implements Listener {
 
     // ------------------------------------------------------------------ АППАРАТ
 
-    private boolean heated(Block still) {
+    /** Источник тепла под аппаратом: во сколько раз меняется время перегонки и какая доля продукта получается. */
+    private record Heat(double time, double yield, String label) {}
+
+    /** Параметры нагрева или null, если аппарат стоит не на огне. Настраивается в config.yml (still.heat). */
+    private Heat heat(Block still) {
         Block below = still.getRelative(BlockFace.DOWN);
         Material m = below.getType();
+        String key;
+        double defTime, defYield;
+        String label;
         if (m == Material.CAMPFIRE || m == Material.SOUL_CAMPFIRE) {
-            return below.getBlockData() instanceof Lightable l && l.isLit();
+            if (!(below.getBlockData() instanceof Lightable l && l.isLit())) return null;
+            boolean soul = m == Material.SOUL_CAMPFIRE;
+            key = soul ? "soul_campfire" : "campfire";
+            defTime = soul ? 0.7 : 1.0;
+            defYield = 1.0;
+            label = soul ? "костёр душ" : "костёр";
+        } else if (m == Material.MAGMA_BLOCK) {
+            key = "magma_block"; defTime = 0.6; defYield = 0.85; label = "магма";
+        } else if (m == Material.LAVA) {
+            key = "lava"; defTime = 0.5; defYield = 0.8; label = "лава";
+        } else {
+            return null;
         }
-        return m == Material.LAVA || m == Material.MAGMA_BLOCK;
+        var cfg = plugin.getConfig();
+        return new Heat(Math.max(0.05, cfg.getDouble("still.heat." + key + ".time", defTime)),
+                Math.max(0.05, Math.min(1.0, cfg.getDouble("still.heat." + key + ".yield", defYield))), label);
     }
 
     private void still(PlayerInteractEvent e, Block b, Player p, ItemStack inHand) {
@@ -322,15 +357,16 @@ public final class MachineListener implements Listener {
             p.sendActionBar(ItemFactory.text("&cОшибка конфига: нет напитка " + in.distill().result()));
             return;
         }
-        if (!heated(b)) {
+        Heat heat = heat(b);
+        if (heat == null) {
             p.sendActionBar(ItemFactory.text("&cАппарат нужно поставить на горящий костёр (или лаву/магму)"));
             return;
         }
 
         int cap = Math.max(1, plugin.getConfig().getInt("still.capacity", 16));
         int amount = Math.min(inHand.getAmount(), cap);
-        int outCount = Math.max(1, (int) Math.floor(amount * in.distill().ratio()));
-        long dur = (long) (amount * in.distill().secondsPerBottle() * 1000L / timeScale());
+        int outCount = Math.max(1, (int) Math.floor(amount * in.distill().ratio() * heat.yield()));
+        long dur = (long) (amount * in.distill().secondsPerBottle() * 1000L / timeScale() * heat.time());
 
         pdc.set(Keys.S_STATE, STR, "R");
         pdc.set(Keys.S_START, LONG, now);
@@ -344,7 +380,7 @@ public final class MachineListener implements Listener {
             ItemFactory.give(p, new ItemStack(Material.GLASS_BOTTLE), amount);
         }
         b.getWorld().playSound(b.getLocation(), Sound.BLOCK_BREWING_STAND_BREW, 1f, 1f);
-        p.sendActionBar(ItemFactory.text("&aПерегонка запущена: " + out.name() + " &7×" + outCount
+        p.sendActionBar(ItemFactory.text("&aПерегонка запущена (" + heat.label() + "): " + out.name() + " &7×" + outCount
                 + " &7— готово через &e" + fmt(dur)));
     }
 

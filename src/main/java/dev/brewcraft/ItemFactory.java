@@ -86,7 +86,8 @@ public final class ItemFactory {
         int maxStars = d.barrel() != null ? d.barrel().maxStars() : 1;
         meta.displayName(text(d.name()));
         List<Component> lore = new ArrayList<>();
-        lore.add(text("&7Крепость: &e" + (int) d.abv() + "%"));
+        if (d.sober() > 0) lore.add(text("&aБезалкогольный &7— трезвит"));
+        else lore.add(text("&7Крепость: &e" + (int) d.abv() + "%"));
         String st = starsText(stars, maxStars);
         if (!st.isEmpty()) lore.add(text("&7Выдержка: " + st));
         for (String l : d.lore()) lore.add(text(l));

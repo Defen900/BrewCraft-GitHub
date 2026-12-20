@@ -15,7 +15,14 @@ public record Drink(
         List<String> lore,
         List<EffectDef> effects,
         BarrelRecipe barrel,
-        Distill distill) {
+        Distill distill,
+        double sober,
+        boolean cure) {
+
+    /** Алкогольный напиток (учитывается в журнале дегустаций и вызывает опьянение). */
+    public boolean alcoholic() {
+        return drinkable && sober <= 0 && abv > 0;
+    }
 
     public record EffectDef(PotionEffectType type, int ticks, int amplifier) {}
 

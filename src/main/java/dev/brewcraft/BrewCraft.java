@@ -13,6 +13,7 @@ public final class BrewCraft extends JavaPlugin {
     private DrinkRegistry drinks;
     private ItemFactory items;
     private CropStore crops;
+    private PlantManager plants;
     private BlockVisuals visuals;
     private DrunkManager drunk;
     private WildPlants wild;
@@ -24,6 +25,7 @@ public final class BrewCraft extends JavaPlugin {
 
         Keys.init(this);
         crops = new CropStore();
+        plants = new PlantManager(this);
         drinks = new DrinkRegistry(this);
         items = new ItemFactory(this);
         visuals = new BlockVisuals(this);
@@ -31,9 +33,11 @@ public final class BrewCraft extends JavaPlugin {
         drinks.load();
 
         var pm = getServer().getPluginManager();
+        pm.registerEvents(plants, this);
         pm.registerEvents(new CropListener(this), this);
         pm.registerEvents(new MachineListener(this), this);
         pm.registerEvents(new DrinkListener(this), this);
+        pm.registerEvents(new ToastListener(this), this);
         pm.registerEvents(visuals, this);
         pm.registerEvents(drunk, this);
         wild = new WildPlants(this);
@@ -91,6 +95,7 @@ public final class BrewCraft extends JavaPlugin {
     public DrinkRegistry drinks() { return drinks; }
     public ItemFactory items() { return items; }
     public CropStore crops() { return crops; }
+    public PlantManager plants() { return plants; }
     public BlockVisuals visuals() { return visuals; }
     public DrunkManager drunk() { return drunk; }
     public WildPlants wild() { return wild; }

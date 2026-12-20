@@ -13,7 +13,13 @@ public final class Keys {
     public static NamespacedKey BLOCK;     // тип машины на блоке: barrel / still
     public static NamespacedKey CROPS;     // метки растений в чанке
     public static NamespacedKey DRUNK;     // уровень опьянения игрока
+    public static NamespacedKey TOLERANCE; // толерантность игрока к алкоголю
+    public static NamespacedKey TASTED;    // журнал дегустаций: id попробованных напитков через запятую
     public static NamespacedKey VISUAL;    // метка ItemDisplay-модели машины
+    public static NamespacedKey PLANT;     // id культуры на Interaction-хитбоксе растения (grape / hop)
+    public static NamespacedKey P_STAGE;   // стадия роста растения 0..3
+    public static NamespacedKey P_START;   // время (мс) начала текущей стадии
+    public static NamespacedKey P_VIS;     // метка ItemDisplay-модели растения
 
     // состояние бочки
     public static NamespacedKey B_STATE, B_START, B_DUR, B_RESULT, B_COUNT;
@@ -27,7 +33,13 @@ public final class Keys {
         BLOCK = new NamespacedKey(p, "block");
         CROPS = new NamespacedKey(p, "crops");
         DRUNK = new NamespacedKey(p, "drunk");
+        TOLERANCE = new NamespacedKey(p, "tolerance");
+        TASTED = new NamespacedKey(p, "tasted");
         VISUAL = new NamespacedKey(p, "visual");
+        PLANT = new NamespacedKey(p, "plant");
+        P_STAGE = new NamespacedKey(p, "p_stage");
+        P_START = new NamespacedKey(p, "p_start");
+        P_VIS = new NamespacedKey(p, "p_vis");
         B_STATE = new NamespacedKey(p, "b_state");
         B_START = new NamespacedKey(p, "b_start");
         B_DUR = new NamespacedKey(p, "b_dur");
