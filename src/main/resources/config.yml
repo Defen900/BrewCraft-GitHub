@@ -7,6 +7,13 @@ max-batches: 6
 
 still:
   capacity: 16        # сколько бутылок можно залить в аппарат за раз
+  # Источник тепла под аппаратом. time — множитель времени перегонки (меньше = быстрее),
+  # yield — доля продукта (1.0 = без потерь). Лава и магма быстрые, но часть спирта «выгорает».
+  heat:
+    campfire:      {time: 1.0,  yield: 1.0}
+    soul_campfire: {time: 0.7,  yield: 1.0}
+    magma_block:   {time: 0.6,  yield: 0.85}
+    lava:          {time: 0.5,  yield: 0.8}
 
 drunk:
   strength: 0.8       # сколько опьянения даёт 1% крепости напитка
@@ -15,6 +22,73 @@ drunk:
   slow-at: 45         # замедление
   blind-at: 65        # потемнение в глазах
   pass-out-at: 90     # "вырубило"
+  milk-sober: 20      # на сколько очков молоко снижает опьянение (0 = выкл)
+
+# Толерантность: чем больше пьёте, тем слабее действует алкоголь. Медленно падает со временем.
+tolerance:
+  enabled: true
+  gain-per-abv: 0.05    # очков толерантности за 1% крепости выпитого
+  max: 60               # потолок толерантности
+  max-reduction: 0.5    # при максимуме опьянение от напитков меньше на 50%
+  decay-per-5s: 0.02    # падение за 5 секунд (≈ 4 часа до полного нуля)
+
+# Похмелье: после того как вы сами протрезвели, если на пике опьянение было >= min-peak.
+# Лечится квасом, молоком или «клин клином» — крепким напитком (cure-abv).
+hangover:
+  enabled: true
+  min-peak: 40
+  base-seconds: 60
+  seconds-per-point: 2  # +секунд за каждое очко пика сверх min-peak
+  max-seconds: 300
+  cure-abv: 10
+
+# Закуска: съеденная еда снижает опьянение. Ключ — ванильный материал, значение — очки.
+snacks:
+  enabled: true
+  default: 3            # для любой еды, которой нет в списке (0 = не помогает)
+  foods:
+    bread: 5
+    baked_potato: 7
+    cooked_beef: 9
+    cooked_porkchop: 9
+    cooked_mutton: 8
+    cooked_chicken: 7
+    cooked_salmon: 7
+    cooked_cod: 6
+    golden_carrot: 8
+    mushroom_stew: 8
+    rabbit_stew: 10
+    beetroot_soup: 7
+    pumpkin_pie: 6
+    cake: 6
+    cookie: 1
+    dried_kelp: 1
+
+# Что делает с пьяным игроком (по уровню опьянения):
+stumble:                # шатает: случайный толчок раз в 5 секунд
+  enabled: true
+  at: 45
+  chance: 0.5
+  strength: 0.3
+vomit:                  # тошнит: теряется сытость
+  enabled: true
+  at: 65
+  chance: 0.25
+  food-loss: 4
+slur-chat:              # невнятная речь в чате
+  enabled: true
+  at: 40
+
+# Чоканье: Shift+ПКМ по игроку, когда у обоих в руке бутылка с напитком.
+toast:
+  enabled: true
+  cooldown-seconds: 30
+  regen-ticks: 120
+
+# Журнал дегустаций (/bc journal): опыт за каждый НОВЫЙ алкогольный напиток и награда за полную коллекцию.
+tasting:
+  xp-per-new-drink: 5   # + крепость/5
+  complete-reward-xp: 500
 
 # Ресурспак с моделями (собран в BrewCraft-ResourcePack.zip).
 # Выложите zip на любой хостинг с прямой ссылкой и впишите сюда url и sha1.
@@ -23,6 +97,14 @@ resource-pack:
   url: ""
   sha1: ""
   required: false
+
+# Рост растений: сколько минут занимает КАЖДАЯ из 3 стадий (всего 3 стадии до спелости).
+# Умножается на time-scale выше. Растения растут и пока чанк выгружен — при загрузке догоняют по времени.
+plants:
+  grape:
+    stage-minutes: 12
+  hop:
+    stage-minutes: 10
 
 # Дикие растения в мире (появляются в НОВЫХ чанках обычного мира).
 # Для уже исследованных мест: /bc wild [радиус в чанках]

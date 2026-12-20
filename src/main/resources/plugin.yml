@@ -8,7 +8,7 @@ description: Виноделие, пивоварение и самогонова�
 commands:
   brewcraft:
     description: Команды BrewCraft
-    usage: /brewcraft <give|list|recipes|reload|sober|drunk>
+    usage: /brewcraft <give|list|recipes|journal|reload|sober|drunk|wild>
     aliases: [bc, brew]
 permissions:
   brewcraft.admin:

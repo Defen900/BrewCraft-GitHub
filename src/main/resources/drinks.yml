@@ -4,6 +4,8 @@
 #  id напитка = имя секции. Поля:
 #   name, model (имя модели из ресурспака), abv (крепость %), drinkable,
 #   lore, effects ["эффект:тики:уровень"]
+#   sober: N  — безалкогольный напиток: вместо опьянения СНИМАЕТ N очков опьянения
+#   cure: true — лечит похмелье (молоко и квас лечат по умолчанию)
 #   barrel:   рецепт для бродильной бочки
 #       ingredients: ключ -> количество. Ключ это:
 #           * id кастомного предмета: grapes, hops
@@ -201,3 +203,293 @@ drinks:
       yield: 4
       aging-step-minutes: 20
       max-stars: 5
+
+  # ============================================================
+  #  ВТОРАЯ ВОЛНА: новые напитки
+  # ============================================================
+
+  # ---------- БЕЗАЛКОГОЛЬНОЕ ----------
+  kvass:
+    name: "&6Квас"
+    model: kvass
+    abv: 1
+    sober: 12
+    cure: true
+    lore: ["&7Хлебный и холодный. Освежает, трезвит, лечит похмелье."]
+    effects: ["saturation:40:0", "speed:200:0"]
+    barrel:
+      ingredients: {bread: 4, sugar: 1}
+      minutes: 6
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+
+  # ---------- ПИВО ПОТЕМНЕЕ ----------
+  stout:
+    name: "&8Стаут"
+    model: stout
+    abv: 7
+    lore: ["&7Тёмное пиво с какао. Густое, как ночь."]
+    effects: ["absorption:300:1"]
+    barrel:
+      ingredients: {wheat: 4, hops: 2, cocoa_beans: 4}
+      minutes: 14
+      yield: 4
+      aging-step-minutes: 25
+      max-stars: 3
+
+  # ---------- ЯГОДНОЕ ----------
+  berry_wine:
+    name: "&dЯгодное вино"
+    model: berry_wine
+    abv: 11
+    lore: ["&7Из сладких ягод. Лёгкое и коварное."]
+    effects: ["regeneration:100:0", "absorption:200:0"]
+    barrel:
+      ingredients: {sweet_berries: 10, sugar: 2}
+      minutes: 15
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 4
+    distill: {result: schnapps, seconds-per-bottle: 8, ratio: 0.5}
+
+  schnapps:
+    name: "&dЯгодный шнапс"
+    model: schnapps
+    abv: 42
+    lore: ["&7Крепкая ягодная настойка."]
+    effects: ["speed:200:1"]
+
+  # ---------- ИГРИСТОЕ И КРЕПЛЁНОЕ ВИНО ----------
+  champagne:
+    name: "&eШампанское"
+    model: champagne
+    abv: 12
+    lore: ["&7Пробка в потолок. Из десертного вина с сахаром."]
+    effects: ["jump_boost:300:1", "speed:200:0"]
+    barrel:
+      ingredients: {d-wine_white: 4, sugar: 2}
+      minutes: 20
+      yield: 4
+      aging-step-minutes: 25
+      max-stars: 5
+
+  port:
+    name: "&5Портвейн"
+    model: port
+    abv: 20
+    lore: ["&7Красное вино, крепленое коньячным спиртом."]
+    effects: ["resistance:300:0", "regeneration:100:0"]
+    barrel:
+      ingredients: {d-wine_red: 3, d-brandy_raw: 1}
+      minutes: 25
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+
+  # ---------- ДЖИН И АБСЕНТ ----------
+  gin:
+    name: "&bДжин"
+    model: gin
+    abv: 40
+    lore: ["&7Зерновой дистиллят на ягодах можжевельника."]
+    effects: ["night_vision:400:0", "speed:160:0"]
+    barrel:
+      ingredients: {d-whiskey_raw: 4, sweet_berries: 4}
+      minutes: 15
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 3
+
+  absinthe:
+    name: "&aАбсент"
+    model: absinthe
+    abv: 68
+    lore: ["&7«Зелёная фея». Видения гарантированы."]
+    effects: ["night_vision:600:0", "nausea:100:0"]
+    barrel:
+      ingredients: {d-vodka: 4, fern: 3}
+      minutes: 20
+      yield: 4
+      aging-step-minutes: 30
+      max-stars: 3
+
+  # ---------- ЛИКЁРЫ ----------
+  honey_liqueur:
+    name: "&eМедовый ликёр"
+    model: honey_liqueur
+    abv: 28
+    lore: ["&7Водка на мёду. Сладкий и тягучий."]
+    effects: ["absorption:400:1"]
+    barrel:
+      ingredients: {d-vodka: 3, honey_bottle: 2}
+      minutes: 12
+      yield: 4
+      aging-step-minutes: 30
+      max-stars: 3
+
+  glow_liqueur:
+    name: "&eСветоягодный ликёр"
+    model: glow_liqueur
+    abv: 18
+    lore: ["&7Светится в темноте. И вы тоже."]
+    effects: ["glowing:400:0", "night_vision:600:0"]
+    barrel:
+      ingredients: {glow_berries: 8, sugar: 2}
+      minutes: 12
+      yield: 4
+      aging-step-minutes: 25
+      max-stars: 3
+
+  # ---------- ТЕКИЛА ----------
+  mash_cactus:
+    name: "&2Кактусовая брага"
+    model: mash_cactus
+    abv: 4
+    lore: ["&7Колючая, зелёная, мутная."]
+    effects: ["nausea:100:0"]
+    barrel:
+      ingredients: {cactus: 10, sugar: 1}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: tequila_blanco, seconds-per-bottle: 8, ratio: 0.5}
+
+  tequila_blanco:
+    name: "&fТекила бланко"
+    model: tequila_blanco
+    abv: 38
+    lore: ["&7Молодая. Можно пить, а можно выдержать в бочке."]
+    effects: ["jump_boost:200:1"]
+
+  tequila:
+    name: "&6Текила аньехо"
+    model: tequila
+    abv: 40
+    lore: ["&7Выдержанная в бочке. Лимон не нужен."]
+    effects: ["jump_boost:300:1", "speed:200:0"]
+    barrel:
+      ingredients: {d-tequila_blanco: 4}
+      minutes: 25
+      yield: 4
+      aging-step-minutes: 20
+      max-stars: 5
+
+  # ---------- АРБУЗНАЯ ВОДКА ----------
+  mash_melon:
+    name: "&aАрбузная брага"
+    model: mash_melon
+    abv: 4
+    lore: ["&7Сладкая и шипучая."]
+    effects: ["nausea:100:0"]
+    barrel:
+      ingredients: {melon_slice: 12, sugar: 2}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: melon_vodka, seconds-per-bottle: 8, ratio: 0.5}
+
+  melon_vodka:
+    name: "&aАрбузная водка"
+    model: melon_vodka
+    abv: 35
+    lore: ["&7Пахнет летом."]
+    effects: ["regeneration:100:0", "saturation:20:0"]
+
+  # ---------- НЕЗЕР И ЭНД ----------
+  nether_ale:
+    name: "&cНезер-эль"
+    model: nether_ale
+    abv: 8
+    lore: ["&7Варят на адской бородавке. Согревает."]
+    effects: ["fire_resistance:600:0"]
+    barrel:
+      ingredients: {nether_wart: 6, sugar: 2}
+      minutes: 12
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+    distill: {result: hellfire, seconds-per-bottle: 10, ratio: 0.5}
+
+  hellfire:
+    name: "&4Адское пламя"
+    model: hellfire
+    abv: 70
+    lore: ["&7Перегнанный незер-эль. Горит даже в желудке."]
+    effects: ["fire_resistance:1200:0", "strength:200:1"]
+
+  chorus_wine:
+    name: "&dХорусовое вино"
+    model: chorus_wine
+    abv: 14
+    lore: ["&7Из плодов хоруса. Лёгкое, как перо."]
+    effects: ["slow_falling:600:0"]
+    barrel:
+      ingredients: {chorus_fruit: 6, sugar: 2}
+      minutes: 18
+      yield: 4
+      aging-step-minutes: 25
+      max-stars: 4
+    distill: {result: ender_spirit, seconds-per-bottle: 10, ratio: 0.5}
+
+  ender_spirit:
+    name: "&5Эндер-спирит"
+    model: ender_spirit
+    abv: 48
+    lore: ["&7Перегнанное хорусовое вино. Не смотрите в него долго."]
+    effects: ["slow_falling:1200:0", "night_vision:600:0"]
+
+  # ---------- КОКТЕЙЛИ И ПУНШИ (смешиваются в бочке) ----------
+  mulled_wine:
+    name: "&cГлинтвейн"
+    model: mulled_wine
+    abv: 8
+    lore: ["&7Горячее вино с мёдом и яблоком. Греет изнутри."]
+    effects: ["fire_resistance:600:0", "regeneration:120:0"]
+    barrel:
+      ingredients: {d-wine_red: 4, honey_bottle: 1, apple: 2}
+      minutes: 8
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+
+  sangria:
+    name: "&cСангрия"
+    model: sangria
+    abv: 9
+    lore: ["&7Вино, фрукты и ягоды. Летний пунш."]
+    effects: ["speed:300:0", "regeneration:80:0"]
+    barrel:
+      ingredients: {d-wine_red: 4, apple: 2, sweet_berries: 2, sugar: 1}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+
+  grog:
+    name: "&6Грог"
+    model: grog
+    abv: 18
+    lore: ["&7Ром с мёдом. Любимый напиток моряков."]
+    effects: ["water_breathing:600:0", "speed:200:0"]
+    barrel:
+      ingredients: {d-rum: 3, honey_bottle: 1}
+      minutes: 10
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
+
+  yorsh:
+    name: "&eЁрш"
+    model: yorsh
+    abv: 14
+    lore: ["&7Водка с пивом. Утром пожалеете."]
+    effects: ["strength:200:0", "nausea:120:0"]
+    barrel:
+      ingredients: {d-vodka: 1, d-beer: 3}
+      minutes: 5
+      yield: 4
+      aging-step-minutes: 0
+      max-stars: 1
