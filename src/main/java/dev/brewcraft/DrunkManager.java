@@ -5,11 +5,13 @@ import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -169,6 +171,8 @@ public final class DrunkManager implements Listener {
         // раз в 5 секунд: падение опьянения + эффекты. Задача привязана к игроку и сама отменится при выходе.
         p.getScheduler().runAtFixedRate(plugin, task -> tick(p), null, 100L, 100L);
         sendPack(p);
+        // старые записи журнала -> достижения (если датапак установлен)
+        p.getScheduler().runDelayed(plugin, task -> syncAdvancements(p), null, 60L);
     }
 
     @EventHandler
@@ -381,13 +385,45 @@ public final class DrunkManager implements Listener {
             Drink x = plugin.drinks().get(id);
             return x != null && x.alcoholic();
         }).count();
-        p.sendMessage(ItemFactory.text("&6Журнал дегустаций: &e" + d.name() + " &7(" + have + "/" + total
-                + ") &a+" + xp + " оп."));
+        boolean adv = grant(p, d.id());
+        if (adv) {
+            p.sendActionBar(ItemFactory.text("&6" + d.name() + " &7(" + have + "/" + total + ") &a+" + xp + " оп."));
+        } else {
+            p.sendMessage(ItemFactory.text("&6Журнал дегустаций: &e" + d.name() + " &7(" + have + "/" + total
+                    + ") &a+" + xp + " оп."));
+        }
         if (total > 0 && have >= total) {
+            grant(p, "sommelier");
             p.giveExp(cfg.getInt("tasting.complete-reward-xp", 500));
             p.sendMessage(ItemFactory.text("&6&lСомелье! &eВы попробовали ВСЕ напитки. Награда получена."));
             p.getWorld().playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1f);
         }
+    }
+
+    // ------------------------------------------------------------------ достижения
+
+    /**
+     * Выдать достижение brewcraft:tasting/<name> (датапак BrewCraft-Advancements.zip).
+     * true — достижение существует (и теперь выдано); false — датапак не установлен или отключено в конфиге.
+     */
+    private boolean grant(Player p, String name) {
+        if (!plugin.getConfig().getBoolean("tasting.advancements", true)) return false;
+        Advancement adv = Bukkit.getAdvancement(new NamespacedKey("brewcraft", "tasting/" + name));
+        if (adv == null) return false;
+        var progress = p.getAdvancementProgress(adv);
+        if (!progress.isDone()) progress.awardCriteria("tasted");
+        return true;
+    }
+
+    private void syncAdvancements(Player p) {
+        Set<String> set = tasted(p);
+        for (String id : set) grant(p, id);
+        long total = plugin.drinks().all().stream().filter(Drink::alcoholic).count();
+        long have = set.stream().filter(id -> {
+            Drink x = plugin.drinks().get(id);
+            return x != null && x.alcoholic();
+        }).count();
+        if (total > 0 && have >= total) grant(p, "sommelier");
     }
 
     // ------------------------------------------------------------------ ресурспак
